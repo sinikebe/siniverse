@@ -265,13 +265,17 @@ async function run() {
   }
   async function typeInFrame(id,draft,afterFrame='office-task-finapp'){
     const frameId=(id==='garapp'?'garage-frame-':'office-frame-')+id;
-    const inputPoint=await socket.evaluate('('+String(function(frameId,fixture){
-      const {rect,viewport}=window.__embeddedFixture[fixture],frame=document.getElementById(frameId).getBoundingClientRect();
-      return {x:frame.x+(rect.x+rect.width/2)*frame.width/viewport.width,
-        y:frame.y+(rect.y+rect.height/2)*frame.height/viewport.height};
-    })+')('+JSON.stringify(frameId)+','+JSON.stringify(id)+')');
-    assert.equal(await socket.evaluate('document.elementFromPoint('+inputPoint.x+','+inputPoint.y+')?.id'),frameId,
-      'The selected application must receive pointer input at its editable field.');
+    // The office test types in a flat, expanded window. The garage test types
+    // on the projected wall, whose visible pointer target is checked in checkWall.
+    if(id==='finapp'){
+      const inputPoint=await socket.evaluate('('+String(function(frameId,fixture){
+        const {rect,viewport}=window.__embeddedFixture[fixture],frame=document.getElementById(frameId).getBoundingClientRect();
+        return {x:frame.x+(rect.x+rect.width/2)*frame.width/viewport.width,
+          y:frame.y+(rect.y+rect.height/2)*frame.height/viewport.height};
+      })+')('+JSON.stringify(frameId)+','+JSON.stringify(id)+')');
+      assert.equal(await socket.evaluate('document.elementFromPoint('+inputPoint.x+','+inputPoint.y+')?.id'),frameId,
+        'The selected application must receive pointer input at its editable field.');
+    }
     // Move backwards from the control immediately after the frame. Chrome then
     // focuses the field through the real tab order, including across origins.
     await socket.send('Page.bringToFront');
@@ -546,6 +550,8 @@ async function run() {
     const editingPose=(await houseInspect()).scene.pose;
     await typeInFrame('garapp','garage ',garageButton.slice(1));
     await until('window.__embeddedFixture.garapp.notes==="garage w"','The form on the wall did not receive typed input.');
+    assert(await socket.evaluate('(()=>{const {rect,viewport}=window.__embeddedFixture.garapp;return rect.y<viewport.height&&rect.y+rect.height>0})()'),
+      'Keyboard focus must reveal the editable field inside the wall screen.');
     assert(near((await houseInspect()).scene.pose.position,editingPose.position),'App keystrokes moved the garage camera.');
     await socket.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9});
     await socket.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9});
