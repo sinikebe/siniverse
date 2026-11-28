@@ -41,7 +41,7 @@ export function mountPlan(host,initialState,api){
   },onChange:()=>api.saveView()});
   const garageScreen=createGarageScreen(host,api,{
     onSelect:openGarageView,
-    onExit:()=>navigate(GARAGE_DESTINATION,'garage-select-'+state.view),
+    onExit:()=>navigate(GARAGE_DESTINATION,'garage-select-garage'),
     onChange:()=>api.saveView()
   });
   function openGarage(){return navigate(GARAGE_DESTINATION);}
@@ -49,8 +49,8 @@ export function mountPlan(host,initialState,api){
 
   function showGarageFallback(preserveWall=false){
     const visible=state.room==='garage'||preserveWall;
-    garageScreen.setVisible(visible);
-    if(visible&&state.view)garageScreen.open({view:state.view,expanded:true,focus:false});
+    garageScreen.setVisible(visible,state.view);
+    if(visible&&state.view)garageScreen.open({view:state.view,focus:false});
     else garageScreen.close({save:false,focus:false});
   }
 
@@ -60,7 +60,7 @@ export function mountPlan(host,initialState,api){
     if(state.room==='garage'||preserveWall){
       host.dataset.room='garage';
       const heading=document.createElement('h1');
-      heading.id='view-title';heading.tabIndex=-1;heading.textContent='Les écrans du garage';
+      heading.id='view-title';heading.tabIndex=-1;heading.textContent='Garapp dans le garage';
       const home=document.createElement('a');home.href=api.href({app:'ensemble',room:undefined});home.textContent='Retour à la maison';
       home.addEventListener('click',event=>{if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate({app:'ensemble',room:undefined});});
       const header=document.createElement('header');header.className='garage-fallback-heading';header.append(heading,home);viewport.append(header);
@@ -71,7 +71,7 @@ export function mountPlan(host,initialState,api){
     viewport.innerHTML='<section class="plan-fallback"><p class="scene-kicker">LA MAISON / PARCOURS SANS WEBGL</p><h1 id="view-title" tabindex="-1">'+api.escape(content.title)+'</h1><p>Le lieu 3D n’est pas disponible ici. Les mêmes outils et explications restent accessibles.</p><div class="fallback-destinations"><a href="'+api.href({app:'ensemble',room:undefined})+'" data-plan-fallback-app="ensemble">La maison</a>'+Object.entries(api.apps).map(([id,app])=>'<a href="'+api.href({app:id})+'" data-plan-fallback-app="'+id+'">'+app.name+'</a>').join('')+'</div>'+content.body.map(p=>'<p>'+api.escape(p)+'</p>').join('')+(api.apps[state.app]?'<a class="real-app-link" href="'+api.apps[state.app].url+'">Ouvrir '+api.apps[state.app].name+' ↗</a>':'')+'</section>';
     for(const a of viewport.querySelectorAll('[data-plan-fallback-app]'))a.addEventListener('click',event=>{if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();navigate({app:a.dataset.planFallbackApp||state.app,room:undefined});});
     const officeButton=button('plan-fallback-office','Le PC du bureau');officeButton.addEventListener('click',()=>openOffice());viewport.querySelector('.fallback-destinations').append(officeButton);
-    const garageButton=button('plan-fallback-garage','Les écrans Garapp du garage');garageButton.addEventListener('click',openGarage);viewport.querySelector('.fallback-destinations').append(garageButton);
+    const garageButton=button('plan-fallback-garage','L’écran Garapp du garage');garageButton.addEventListener('click',openGarage);viewport.querySelector('.fallback-destinations').append(garageButton);
     const launch=state.app==='garapp'&&viewport.querySelector('.real-app-link');
     if(launch){
       launch.href=api.href(GARAGE_DESTINATION);launch.textContent='Ouvrir Garapp dans le garage';
@@ -94,17 +94,12 @@ export function mountPlan(host,initialState,api){
   };
   world.canvas.id='plan-canvas';world.canvas.setAttribute('aria-label','La maison Siniverse. Glisser pour regarder. W A S D ou flèches pour marcher ; les murs et le véhicule arrêtent le déplacement.');
   house=buildHouse(world,api.apps);officeDesktop.attach(world,house.office.surface);gamingLibrary.attach(world,house.gaming.surface);
-  house.garage.setViewport(world.camera.aspect);
-  garageScreen.attach(world,house.garage.displays);
+  const garageDisplay=house.garage.display;
+  garageScreen.attach(world,garageDisplay.surface);
   let atGarageDisplay=false,locationName='outside';
-  function garagePose(view){
-    const display=house.garage.displays.find(display=>display.id===view);
-    return display?display.cameraForViewport(world.camera.aspect,world.camera.fov):house.garage.overviewForViewport(world.camera.aspect,world.camera.fov);
-  }
+  const garagePose=()=>garageDisplay.cameraForViewport(world.camera.aspect,world.camera.fov);
   const garageResize=new ResizeObserver(()=>{
-    if(failed)return;
-    if(house.garage.setViewport(world.camera.aspect))garageScreen.refreshPositions();
-    if(atGarageDisplay)setPose(garagePose(state.view));
+    if(!failed&&atGarageDisplay)setPose(garagePose());
   });
   garageResize.observe(viewport);
   cleanups.push(()=>garageResize.disconnect());
@@ -117,7 +112,7 @@ export function mountPlan(host,initialState,api){
     const garage=mode==='walk'&&house.garage.contains(p);
     const outside=mode==='overview'||(!inside&&!gaming&&!garage);
     locationName=outside?'outside':garage?'garage':gaming?'gaming':'bureau';
-    garageScreen.setVisible(garage||(state.room==='garage'&&atGarageDisplay));
+    garageScreen.setVisible(state.app==='ensemble'&&(garage||(state.room==='garage'&&atGarageDisplay)),state.view);
     const streetVisible=outside&&!roofOpen&&state.app==='ensemble'&&(!state.room||state.room==='street');
     world.setAmbientMotion(streetVisible?house.updateAmbient:null);
     host.dataset.room=garage?'garage':gaming&&mode==='walk'?'gaming':'house';
@@ -152,7 +147,7 @@ export function mountPlan(host,initialState,api){
   hud.querySelector('.plan-direct-routes').append(streetRoute);
   const officeRoute=button('plan-direct-office','Le PC / Finapp et Branchlab');officeRoute.addEventListener('click',()=>{hud.querySelector('.plan-compass details').open=false;openOffice();});hud.querySelector('.plan-direct-routes').append(officeRoute);
   for(const [id,app]of Object.entries(api.apps)){
-    const link=document.createElement('a');link.id='plan-direct-'+id;link.href=api.href(id==='garapp'?GARAGE_DESTINATION:{app:'ensemble',room:'office',program:id});link.textContent=app.name+' / '+(id==='garapp'?'écrans du garage':'le PC');link.addEventListener('click',event=>{if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();hud.querySelector('.plan-compass details').open=false;if(id==='garapp')openGarage();else openOffice(id);});hud.querySelector('.plan-direct-routes').append(link);
+    const link=document.createElement('a');link.id='plan-direct-'+id;link.href=api.href(id==='garapp'?GARAGE_DESTINATION:{app:'ensemble',room:'office',program:id});link.textContent=app.name+' / '+(id==='garapp'?'écran du garage':'le PC');link.addEventListener('click',event=>{if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();hud.querySelector('.plan-compass details').open=false;if(id==='garapp')openGarage();else openOffice(id);});hud.querySelector('.plan-direct-routes').append(link);
     if(id!=='garapp')continue;
     const station=button('plan-app-'+id,'Découvrir Garapp','house-station');
     station.setAttribute('aria-haspopup','dialog');station.setAttribute('aria-controls','plan-reader-dialog');
@@ -166,9 +161,7 @@ export function mountPlan(host,initialState,api){
   garageEntry.setAttribute('aria-label','Entrer dans le garage');
   garageEntry.addEventListener('click',openGarage);
   garageEntryLabel=world.label([3.82,2.02,3.78],garageEntry,{clamp:false});
-  for(const display of house.garage.displays){
-    world.addPick(display.monitor,()=>openGarageView(display.id),{key:'garage-'+display.id});
-  }
+  world.addPick(garageDisplay.monitor,openGarage,{key:'garage-screen'});
   const officeStation=button('plan-office-screen','Le PC','house-station');officeStation.setAttribute('aria-label','Le PC du bureau');officeStation.setAttribute('aria-haspopup','dialog');officeStation.setAttribute('aria-controls','office-desktop');officeStation.addEventListener('click',()=>openOffice());
   const officePosition=[-2.8,2.365,-2.4],officeCutPosition=[-2.8,5.3,-2.4],officeGuide=world.line([officePosition,officeCutPosition],'#52685b',.012);officeGuide.visible=false;officeGuide.userData.pickThrough=true;
   stationLabels.push({id:'office',position:officePosition,cutPosition:officeCutPosition,guide:officeGuide,handle:world.label(officePosition,officeStation,{clamp:false})});
@@ -207,7 +200,7 @@ export function mountPlan(host,initialState,api){
       previewPanel.innerHTML='<p class="preview-room">'+(app==='garapp'?'Dans le garage':'Dans le bureau')+'</p><h2>'+api.escape(api.apps[app].name)+'</h2><p>'+lead+'</p><button id="plan-preview-try" type="button">'+(app==='garapp'?'Feuilleter le carnet':'Ouvrir sur le PC')+' <span aria-hidden="true">→</span></button><a id="plan-preview-open" href="'+api.href({app})+'" aria-haspopup="dialog">Découvrir '+api.escape(api.apps[app].name)+' <span aria-hidden="true">↗</span></a>';
       previewPanel.querySelector('button').addEventListener('click',()=>{void tryObject(app);});
       if(app==='garapp'){
-        const useScreen=button('plan-preview-garage','Voir les écrans du garage →');
+        const useScreen=button('plan-preview-garage','Voir l’écran du garage →');
         useScreen.addEventListener('click',openGarage);
         previewPanel.insertBefore(useScreen,previewPanel.querySelector('#plan-preview-try'));
       }
@@ -257,7 +250,7 @@ export function mountPlan(host,initialState,api){
     })();closingTask=task;void task.then(()=>{if(closingTask===task)closingTask=null;},()=>{if(closingTask===task)closingTask=null;});return task;
   }
   function drawWorld(){
-    const roomHeadings={gaming:'La salle gaming / Les jeux du Siniverse',office:'Le PC du bureau / Finapp et Branchlab',garage:'Les écrans Garapp du garage',street:'La rue depuis le seuil'};
+    const roomHeadings={gaming:'La salle gaming / Les jeux du Siniverse',office:'Le PC du bureau / Finapp et Branchlab',garage:'L’écran Garapp du garage',street:'La rue depuis le seuil'};
     hud.querySelector('#view-title').textContent=state.app==='ensemble'
       ? roomHeadings[state.room]||'La maison Siniverse'
       : api.apps[state.app].name+' / '+api.content(state.app).title;
@@ -329,6 +322,7 @@ export function mountPlan(host,initialState,api){
   for(const [name,fn,options]of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',cancel],['wheel',wheel,{passive:false}],['keydown',key]]){world.canvas.addEventListener(name,fn,options);cleanups.push(()=>world.canvas.removeEventListener(name,fn,options));}
   async function update(next,{snapshot=null,instant=false}={}){
     const token=++revision,previousApp=state.app,restored=snapshot?.layout==='house-v2',keepOffice=officeDesktop.isOpen()&&next.app==='ensemble'&&next.room==='office';
+    const stayAtScreen=atGarageDisplay&&state.room==='garage'&&next.room==='garage';
     const keepGarage=garageScreen.isOpen()&&next.room==='garage'&&next.view&&next.view===state.view;
     atGarageDisplay=false;
     if(!keepGarage)garageScreen.close({save:false,focus:false});
@@ -361,8 +355,8 @@ export function mountPlan(host,initialState,api){
         else if(state.room==='office')officeDesktop.close({save:false,focus:false});
         if(state.room==='garage'){
           atGarageDisplay=Boolean(state.view||snapshot.atGarageDisplay);
-          if(atGarageDisplay)setPose(garagePose(state.view));
-          if(state.view)garageScreen.open({view:state.view,expanded:snapshot.garage?.expanded,focus:false});
+          if(atGarageDisplay)setPose(garagePose());
+          if(state.view)garageScreen.open({view:state.view,focus:false});
         }
         pendingOpen=false;updateLocation();return;
       }
@@ -385,9 +379,9 @@ export function mountPlan(host,initialState,api){
       officeDesktop.open({program:state.program,expanded:keepOffice?officeDesktop.isExpanded():undefined,focus:false});pendingOpen=false;
     }else if(state.room==='garage'){
       pendingOpen=true;setPreview(null);
-      if(!keepGarage)await walkTo(garagePose(state.view),{instant,token});
+      if(!stayAtScreen)await walkTo(garagePose(),{instant,token});
       if(token!==revision||failed)return;
-      atGarageDisplay=true;setPose(garagePose(state.view));
+      atGarageDisplay=true;setPose(garagePose());
       if(state.view)garageScreen.open({view:state.view,focus:false});
       pendingOpen=false;
     }else if(state.room==='street'){
@@ -418,7 +412,7 @@ export function mountPlan(host,initialState,api){
       obstacles,bounds,stations:Object.keys(api.apps),
       pickTargets:options?.fast?[]:[
         ...[[0,.75,1.95],[-.8,.7,.9],[.8,.7,.9]].map(p=>pickInfo('garapp',house.car.localToWorld(new THREE.Vector3(...p)))),
-        ...house.garage.displays.map(display=>({...pickInfo('garage',new THREE.Vector3(...display.surface.position)),view:display.id})),
+        pickInfo('garage',new THREE.Vector3(...garageDisplay.surface.position)),
         ...Object.entries(house.surfaces).map(([app,s])=>pickInfo(app,new THREE.Vector3(...s.position)))]}),
     destroy(){
       destroyed=true;revision++;for(const fn of cleanups)fn();demos?.destroy();reader?.destroy();

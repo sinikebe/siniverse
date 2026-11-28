@@ -196,30 +196,20 @@ async function run() {
        if(!['https://finapp.siniverse.cc','https://branchlab.siniverse.cc','https://garapp.siniverse.cc'].includes(event.origin)||!event.data?.testEmbeddedFixture)return;
        const frame=Array.from(document.querySelectorAll('iframe')).find(f=>f.contentWindow===event.source);
        if(!frame)return;
-       const key=frame.id.startsWith('garage-frame-')?frame.id:event.data.testEmbeddedFixture;
-       window.__embeddedFixture[key]=event.data;
+       window.__embeddedFixture[event.data.testEmbeddedFixture]=event.data;
      });`});
+  let garappRequests=0;
   socket.on('Fetch.requestPaused',event=>{
     const id=new URL(event.request.url).hostname.split('.')[0];
+    if(id==='garapp')garappRequests++;
     const html=`<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
       <title>${id} — fixture</title><style>body{margin:0;padding:24px;font:18px system-ui;background:#edf3ef;color:#234}
-      input{display:block;margin:20px 0;padding:12px;width:min(80%,400px);font:inherit}
-      .reading{margin:12px 0;padding:14px 10px;background:#fff;border-left:4px solid #568975}.reading strong{float:right}</style>
+      input{display:block;margin:20px 0;padding:12px;width:min(80%,400px);font:inherit}</style>
       <h1></h1><p>Cadre de validation isolé. Aucune donnée applicative.</p>
-      <label>Note temporaire<input id="note" autocomplete="off"></label><div id="readings"></div>
+      ${id==='garapp'?'<nav><a id="journal" href="#interventions">Journal</a></nav>':''}
+      <label>Note temporaire<input id="note" autocomplete="off"></label>
       <script>
         const id=${JSON.stringify(id)},token=Math.random().toString(36);
-        if(id==='garapp'){
-          const samples={garage:['Compteur','120 000 km'],interventions:['Dernière révision','14 juin'],
-            composants:['Pièces suivies','6'],assurance:['Échéance','36 €'],depenses:['Entretien','142 €'],
-            statistiques:['Distance annuelle','9 500 km'],graphiques:['Juin','1 240 km']};
-          const [label,value]=samples[location.hash.slice(1)]||samples.garage;
-          const readings=document.getElementById('readings');
-          for(let i=0;i<10;i++){
-            const row=document.createElement('p');row.className='reading';row.textContent=label;
-            const amount=document.createElement('strong');amount.textContent=value;row.append(amount);readings.append(row);
-          }
-        }
         function send(){
           const view=location.hash.slice(1);
           document.querySelector('h1').textContent=view||id;
@@ -273,32 +263,30 @@ async function run() {
     }
     await pause(100);
   }
-  async function typeInFrame(id,draft){
-    const fixture=id==='garapp'?'garage-frame-garapp':id;
+  async function typeInFrame(id,draft,afterFrame='office-task-finapp'){
     const frameId=(id==='garapp'?'garage-frame-':'office-frame-')+id;
     const inputPoint=await socket.evaluate('('+String(function(frameId,fixture){
       const {rect,viewport}=window.__embeddedFixture[fixture],frame=document.getElementById(frameId).getBoundingClientRect();
       return {x:frame.x+(rect.x+rect.width/2)*frame.width/viewport.width,
         y:frame.y+(rect.y+rect.height/2)*frame.height/viewport.height};
-    })+')('+JSON.stringify(frameId)+','+JSON.stringify(fixture)+')');
+    })+')('+JSON.stringify(frameId)+','+JSON.stringify(id)+')');
     assert.equal(await socket.evaluate('document.elementFromPoint('+inputPoint.x+','+inputPoint.y+')?.id'),frameId,
       'The selected application must receive pointer input at its editable field.');
     // Move backwards from the control immediately after the frame. Chrome then
     // focuses the field through the real tab order, including across origins.
-    const afterFrame=id==='garapp'?'garage-screen-title':'office-task-finapp';
     await socket.send('Page.bringToFront');
     await socket.evaluate('document.getElementById('+JSON.stringify(afterFrame)+').focus({preventScroll:true})');
     await socket.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9});
     await socket.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9});
-    await until('window.__embeddedFixture['+JSON.stringify(fixture)+'].focus==="note"','The editable field inside '+id+' did not receive focus.');
+    await until('window.__embeddedFixture['+JSON.stringify(id)+'].focus==="note"','The editable field inside '+id+' did not receive focus.');
     await socket.send('Input.insertText',{text:draft});
     await socket.send('Input.dispatchKeyEvent',{type:'keyDown',key:'w',code:'KeyW',text:'w',unmodifiedText:'w',windowsVirtualKeyCode:87});
     await socket.send('Input.dispatchKeyEvent',{type:'keyUp',key:'w',code:'KeyW',windowsVirtualKeyCode:87});
   }
   const near=(a,b)=>a.length===b.length&&a.every((n,i)=>Math.abs(n-b[i])<1e-5);
   const rootHome=origin+'/';
-  const garageViews=['garage','interventions','composants','assurance','depenses','statistiques','graphiques'];
-  const loadedWall=JSON.stringify(garageViews)+'.every(view=>window.__embeddedFixture["garage-frame-"+view]?.view===view)';
+  const frameCount='Array.from(document.querySelectorAll("iframe")).filter(f=>new URL(f.src).origin==="https://garapp.siniverse.cc").length';
+  const loadedWall=frameCount+'===1&&Boolean(window.__embeddedFixture.garapp?.token)';
   await socket.send('Emulation.setEmulatedMedia',{features:[]});
   const viewports=[['desktop',1365,900],['mobile',390,740]];
   const selected=process.env.HOUSE_REVIEW_VIEWPORT;
@@ -309,32 +297,26 @@ async function run() {
     const garageState={app:'ensemble',room:'garage'};
     async function garageReady(){
       await houseWait(garageState);
-      await until('window.__siniverseHouse.inspect().scene.garage.visible&&!window.__siniverseHouse.inspect().scene.garage.open&&'+loadedWall,'The garage did not show its seven live sections on arrival.');
+      await until('window.__siniverseHouse.inspect().scene.garage.visible&&'+loadedWall,'The garage did not show its single live Garapp screen on arrival.');
     }
     async function garageDetail(view){
       await houseWait({...garageState,view});
-      await until('window.__siniverseHouse.inspect().scene.garage.view==='+JSON.stringify(view)+'&&window.__embeddedFixture["garage-frame-garapp"]?.view==='+JSON.stringify(view),'The chosen Garapp section did not open.');
+      await until('window.__embeddedFixture.garapp?.view==='+JSON.stringify(view)+'&&'+loadedWall,'The chosen section did not open on the Garapp screen.');
     }
     async function checkWall(){
-      const cards=await socket.evaluate('('+String(function(views){
-        return views.map(view=>{
-          const frame=document.getElementById('garage-frame-'+view),button=document.getElementById('garage-select-'+view);
-          const r=frame.closest('.garage-preview-content').getBoundingClientRect(),content=frame.getBoundingClientRect(),url=new URL(frame.src);
-          return {view,hash:url.hash,origin:url.origin,title:frame.title,frameWidth:content.width,frameHeight:content.height,
-            width:r.width,height:r.height,x:r.x+r.width/2,y:r.y+r.height/2,label:button.textContent.trim()};
-        });
-      })+')('+JSON.stringify(garageViews)+')');
-      for(const c of cards){
-        assert.equal(c.origin,'https://garapp.siniverse.cc');assert.equal(c.hash,'#'+c.view);assert(c.title.trim()&&c.label);
-        assert(c.frameWidth>0&&c.frameHeight>0&&c.width>40&&c.height>24&&c.x>0&&c.x<width&&c.y>0&&c.y<height,
-          'A garage view is missing from the arrival shot: '+JSON.stringify(c));
-      }
-      assert.equal(new Set(cards.map(c=>Math.round(c.x)+','+Math.round(c.y))).size,7,'Garapp displays overlap at the same point.');
+      assert.equal(await socket.evaluate(frameCount),1,'The garage must share one Garapp frame throughout the visit.');
+      const frame=await socket.evaluate('('+String(function(){
+        const el=document.getElementById('garage-frame-garapp'),r=el.getBoundingClientRect();
+        const centerX=r.x+r.width/2,centerY=r.y+r.height/2;
+        return {title:el.title,visible:el.checkVisibility(),hit:document.elementFromPoint(centerX,centerY)===el,width:r.width,height:r.height,centerX,centerY};
+      })+')()');
+      assert(frame.title.trim()&&frame.visible&&frame.hit&&frame.width>120&&frame.height>70&&frame.centerX>0&&frame.centerX<width&&frame.centerY>0&&frame.centerY<height,
+        'Garapp must be readable on arrival: '+JSON.stringify(frame));
     }
     await socket.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
     await navigate(rootHome);
     let inspected=await houseInspect({full:true});assert.equal(inspected.scene.kind,'webgl2');assert(inspected.scene.triangles>500&&inspected.scene.pixelColors>2);
-    assert.equal(await socket.evaluate('Array.from(document.querySelectorAll("iframe")).filter(f=>f.src.startsWith("https://garapp.siniverse.cc")).length'),0,'The seven garage apps loaded before the visitor entered.');
+    assert.equal(await socket.evaluate(frameCount),0,'Garapp loaded before the visitor entered the garage.');
     for(const name of ['excavator','crane']){
       const b=inspected.scene.construction[name];
       assert(b&&b.width>12&&b.height>20&&b.x>=0&&b.x+b.width<=width&&b.y>=12&&b.y+b.height>76&&b.y<height-80,'Construction scenery is outside the '+format+' opening shot: '+name+' '+JSON.stringify(b));
@@ -446,7 +428,7 @@ async function run() {
     let candidate=await exposedCarTarget();
     if(mobile)await nativeTap(candidate);else await nativeClick(candidate);
     await garageReady();assert.equal((await houseInspect()).scene.lastPick,'voiture-garapp');
-    assert.equal((await houseInspect()).scene.garage.open,false,'Clicking the car must bring the visitor to the entire display wall.');
+    assert.equal((await houseInspect()).scene.garage.open,false,'Clicking the car must bring the visitor to the wall screen.');
 
     // A repeated manual gesture must clear every physical preview, including an interrupted fade.
     const gesture=await canvasPoint('#plan-canvas'),end={x:gesture.x+(gesture.x+110<width-5?110:-110),y:gesture.y+25};
@@ -552,27 +534,36 @@ async function run() {
     await checkWall();
     assert.equal((await houseInspect()).scene.journeyClear,true);
     await screenshot('house-garage-wall-'+format,width);
-    const chosenView='interventions';
-    const chosenButton='#garage-select-'+chosenView;
-    const glass=(await houseInspect({full:true})).scene.pickTargets.find(p=>p.app==='garage'&&p.view===chosenView);
-    assert.equal(glass?.blocker,'house-garage-display-'+chosenView);
-    if(mobile)await nativeTap(glass);else await nativeClick(glass);
-    await garageDetail(chosenView);
-    if(!(await houseInspect()).scene.garage.expanded)await click('#garage-expand');
-    await until('(()=>{const frame=document.getElementById("garage-frame-garapp"),view=window.__embeddedFixture[frame.id].viewport;return window.__siniverseHouse.inspect().scene.garage.expanded&&Math.abs(view.width-frame.getBoundingClientRect().width)<2})()','The editor did not adjust to the enlarged display.');
+    const garageButton='#garage-select-garage';
+    const garageToken=await socket.evaluate('window.__embeddedFixture.garapp.token');
+    const initialRequests=garappRequests;
+    async function assertGarageRetained(){
+      assert.equal(await socket.evaluate(frameCount),1);
+      assert.deepEqual(await socket.evaluate('(()=>{const f=window.__embeddedFixture.garapp;return [f.token,f.notes]})()'),
+        [garageToken,'garage w'],'Changing the garage display lost its instance or its draft.');
+      assert.equal(garappRequests,initialRequests,'The visit requested another Garapp document.');
+    }
     const editingPose=(await houseInspect()).scene.pose;
-    await typeInFrame('garapp','garage ');
-    await until('window.__embeddedFixture["garage-frame-garapp"].notes==="garage w"','Typing inside the selected app did not reach its form.');
+    await typeInFrame('garapp','garage ',garageButton.slice(1));
+    await until('window.__embeddedFixture.garapp.notes==="garage w"','The form on the wall did not receive typed input.');
     assert(near((await houseInspect()).scene.pose.position,editingPose.position),'App keystrokes moved the garage camera.');
-    const garageToken=await socket.evaluate('window.__embeddedFixture["garage-frame-garapp"].token');
+    await socket.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9});
+    await socket.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',modifiers:8,windowsVirtualKeyCode:9});
+    await until('window.__embeddedFixture.garapp.focus==="journal"','The app navigation on the wall did not receive focus.');
+    await socket.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await socket.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await until('window.__embeddedFixture.garapp.view==="interventions"','The native Garapp navigation did not change section.');
+    await click(garageButton);await houseWait({...garageState,view:'garage'});
+    await until('(()=>{const frame=document.getElementById("garage-frame-garapp"),view=window.__embeddedFixture.garapp.viewport;return window.__siniverseHouse.inspect().scene.garage.expanded&&Math.abs(view.width-frame.getBoundingClientRect().width)<2})()','Garapp did not resize to the enlarged display.');
+    await assertGarageRetained();
+    assert.equal(await socket.evaluate('window.__embeddedFixture.garapp.view'),'interventions','Enlarging reset the active Garapp section.');
     await press('#garage-exit','Escape');await garageReady();
-    assert.equal(await socket.evaluate('document.activeElement.id'),chosenButton.slice(1));
-    await press(chosenButton);await garageDetail(chosenView);
-    assert.equal(await socket.evaluate('window.__embeddedFixture["garage-frame-garapp"].token'),garageToken,'Reopening the same view reloaded the editor.');
-    assert.equal(await socket.evaluate('window.__embeddedFixture["garage-frame-garapp"].notes'),'garage w');
+    assert.equal(await socket.evaluate('document.activeElement.id'),garageButton.slice(1));
+    await assertGarageRetained();
+    await press(garageButton);await houseWait({...garageState,view:'garage'});
     assert.equal((await socket.send('Target.getTargets')).targetInfos.some(t=>t.type==='page'&&t.url.startsWith('https://garapp.siniverse.cc')),false,'Garapp opened a separate tab.');
     await click('#garage-exit');await garageReady();
-    report.checks.push('Garage/'+format+': sept vues simultanées dans la pièce, sélection par dalle, clavier, saisie et retour au mur');
+    report.checks.push('Garage/'+format+': écran unique actif dès l’entrée, saisie, changement de rubrique, agrandissement et retour au mur');
 
     await click('.plan-compass summary');await click('#plan-direct-gaming');
     const gamingState={...houseState(),room:'gaming'};await houseWait(gamingState);
@@ -590,7 +581,7 @@ async function run() {
     await screenshot('house-gaming-library-'+format,width);
     await press('#gaming-library-close','Escape');assert.equal(await socket.evaluate('document.querySelector("#gaming-library").open'),false);
     assert.equal(await socket.evaluate('document.activeElement.id'),'plan-gaming-screen');
-    await socket.evaluate('history.back()');await houseWait(garageState);
+    await socket.evaluate('history.back()');await garageReady();await assertGarageRetained();
     await socket.evaluate('history.forward()');await houseWait(gamingState);assert.equal((await houseInspect()).scene.room,'gaming');
     report.checks.push('Plan/'+format+': salle gaming par une vraie porte, PC RGB, bibliothèque clavier/Échap, focus et Retour/Avant');
 
@@ -604,16 +595,13 @@ async function run() {
     await assertRetained();await click('#office-exit');
     await houseClick('[data-plan-fallback-app="garapp"]',houseState('garapp'));await readerReady('garapp');
     await click('#plan-reader-open-app');await garageReady();
-    for(const view of garageViews){
-      const button=await socket.evaluate('(()=>{const r=document.getElementById('+JSON.stringify('garage-select-'+view)+').getBoundingClientRect();return {width:r.width,height:r.height}})()');
-      assert(button.width>0&&button.height>0,'WebGL fallback lost the '+view+' screen.');
-    }
-    await click(chosenButton);await garageDetail(chosenView);
+    await checkWall();await assertGarageRetained();
+    await click(garageButton);await houseWait({...garageState,view:'garage'});
     assert.equal((await houseInspect()).scene.garage.expanded,true);
     assert(await socket.evaluate('(()=>{const frame=document.getElementById("garage-frame-garapp"),r=frame.getBoundingClientRect();return r.width>=innerWidth*.9&&r.height>=innerHeight*.7&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===frame})()'),'Fallback Garapp has no visible, interactive viewport.');
-    assert.equal(await socket.evaluate('window.__embeddedFixture["garage-frame-garapp"].token'),garageToken,'WebGL loss reloaded the Garapp editor.');
+    await assertGarageRetained();
     await click('#garage-exit');await garageReady();
-    assert.equal(await socket.evaluate('document.activeElement.id'),chosenButton.slice(1));
+    assert.equal(await socket.evaluate('document.activeElement.id'),garageButton.slice(1));
     report.checks.push('Plan/'+format+': perte réelle de contexte, fenêtre et brouillon conservés, lecture et sortie fallback');
 
     await navigate(rootHome);
@@ -628,21 +616,23 @@ async function run() {
       })+')()','The entrance labels must have separate touch targets on mobile.');
     }
     await click('#plan-garage-entry');await garageReady();
+    const requestsBeforeArrival=garappRequests;
     await navigate(rootHome+'?room=garage');await garageReady();await checkWall();
-    assert.equal(await socket.evaluate('document.querySelectorAll("#garage-frame-garapp").length'),0,'Entering the garage opened the editor before a view was selected.');
+    assert.equal(garappRequests,requestsBeforeArrival+1,'Entering the garage must fetch exactly one Garapp document.');
     if(mobile){
-      const tokens=()=>socket.evaluate(JSON.stringify(garageViews)+'.map(id=>window.__embeddedFixture["garage-frame-"+id].token)');
-      const original=await tokens();
+      const original=await socket.evaluate('window.__embeddedFixture.garapp.token');
       for(const [w,h] of [[height,width],[width,height]]){
         await socket.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});
-        await until('('+String(function(portrait){
-          const button=document.getElementById('garage-select-interventions'),r=button.getBoundingClientRect();
-          const other=document.getElementById('garage-select-assurance').getBoundingClientRect();
-          const offset=Math.abs(r.y-other.y),layoutReady=portrait?offset>10:offset<5;
-          return layoutReady&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===button;
-        })+')('+(w<h)+')','The garage titles did not reflow or could not be reached after rotation.');
+        await until('('+String(function(){
+          const frame=document.getElementById('garage-frame-garapp'),r=frame.getBoundingClientRect();
+          const button=document.getElementById('garage-select-garage'),b=button.getBoundingClientRect();
+          return r.width>120&&r.height>70&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===frame
+            &&document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest('button')===button;
+        })+')()','Garapp and its enlarge button must be reachable after rotation.');
         assert.equal((await houseInspect()).scene.garage.open,false);
-        assert.deepEqual(await tokens(),original,'Rotating the phone reloaded a wall display.');
+        assert.equal(await socket.evaluate('window.__embeddedFixture.garapp.token'),original,'Rotating the phone reloaded Garapp.');
+        assert.equal(await socket.evaluate(frameCount),1);
+        assert.equal(garappRequests,requestsBeforeArrival+1);
       }
     }
     await navigate(rootHome+'?room=garage&view=graphiques');await garageDetail('graphiques');

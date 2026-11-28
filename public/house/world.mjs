@@ -41,10 +41,11 @@ export function createWorld(host,{reducedMotion=false,onContextLost=()=>{},carto
   function updateLabels(){
     const rect=canvas.getBoundingClientRect();
     for(const item of labels){
+      if(item.disabled){item.element.hidden=true;continue;}
       const projected=item.position.clone().project(camera);
       const inFront=projected.z<1&&projected.z>-1&&(item.clamp||(Math.abs(projected.x)<.98&&Math.abs(projected.y)<.97))&&(!item.occlusion||visiblePoint(item.position));
-      item.element.hidden=!inFront||item.disabled;
-      if(!inFront||item.disabled)continue;
+      item.element.hidden=!inFront;
+      if(!inFront)continue;
       const width=item.element.offsetWidth,height=item.element.offsetHeight;
       let x=(projected.x*.5+.5)*rect.width,y=(-projected.y*.5+.5)*rect.height;
       if(!item.clamp&&(x-width/2<5||x+width/2>rect.width-5||y-height/2<5||y+height/2>rect.height-8)){item.element.hidden=true;continue;}

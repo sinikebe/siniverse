@@ -2,9 +2,9 @@
 
 Le plan-séquence est l’unique accueil, à `/`. Le bureau ouvre Finapp et Branchlab, le garage donne accès à Garapp et la salle gaming accueille les jeux.
 
-Le garage se prolonge derrière la voiture par un atelier. Sept écrans y affichent les vues de Garapp depuis son domaine habituel, `https://garapp.siniverse.cc`. Ils s’allument à l’approche du garage et présentent chacun une rubrique du véhicule. La porte du garage, la voiture et le lien direct `/?room=garage` conduisent au panorama. On peut aussi y entrer à pied depuis le bureau. En portrait, les six écrans secondaires se disposent sur deux colonnes sous la vue d’ensemble.
+Un grand écran mural affiche Garapp dès l’entrée dans le garage. La porte du garage, la voiture et le lien `/?room=garage` mènent à l’écran. On peut aussi entrer à pied depuis le bureau.
 
-Sélectionner un écran permet de travailler dans Garapp. Le lien `/?room=garage&view=interventions` mène par exemple au journal. Les autres vues sont `garage`, `composants`, `assurance`, `depenses`, `statistiques` et `graphiques`. Les aperçus se mettent à jour quand Garapp enregistre une modification. Sans 3D, les mêmes vues sont accessibles dans une grille. La fiche `/?app=garapp` et le carnet fictif restent disponibles.
+L’écran charge une seule instance de `https://garapp.siniverse.cc`. On peut naviguer entre les rubriques de Garapp sur le mur ou agrandir l’écran pour travailler. L’application garde la rubrique et la saisie en cours entre les deux affichages. Le lien `/?room=garage&view=interventions` ouvre directement le journal. Les autres rubriques sont `garage`, `composants`, `assurance`, `depenses`, `statistiques` et `graphiques`. Garapp reste utilisable sans 3D. La fiche `/?app=garapp` présente le projet.
 
 Le bureau du PC gaming affiche une icône Décalage, également disponible dans sa vue agrandie. Elle ouvre `https://dev.decalage.siniverse.cc` dans un nouvel onglet depuis dev et en local. Lors d’une future promotion vers main, le site de production utilisera `https://decalage.siniverse.cc`, sans préfixe dev. Le jeu ne se charge pas pendant la visite de la maison ; les contrôles de Siniverse vérifient seulement le lien et ne lancent pas le jeu.
 

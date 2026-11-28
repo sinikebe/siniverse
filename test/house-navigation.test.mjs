@@ -2,7 +2,6 @@ import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {buildHouse} from '../public/house/house-scene.mjs';
-import { GARAGE_VIEWS } from '../public/house/garage-views.mjs';
 import {APPS} from '../public/house/catalog.mjs';
 import {WORK_AREAS} from '../public/house/construction-site.mjs';
 import {EYE_HEIGHT,canStand,segmentClear,stepOnFloor,lookOnFloor,blendLook,floorPath,pointAlong} from '../public/house/house-navigation.mjs';
@@ -136,42 +135,39 @@ test('the sculpted car has outward body panels and genuinely open wheel arches',
   }
 });
 
-test('all seven real screens are larger and face the garage entrance without mutual occlusion',()=>{
-  const {displays,overviewForViewport}=house.garage;
-  assert.deepEqual(displays.map(({id})=>id),GARAGE_VIEWS.map(({id})=>id));
+test('one large wall display is visible from the car and fully framed from an accessible floor position',()=>{
+  const {monitor,surface,cameraForViewport}=house.garage.display;
+  const glass=monitor.getObjectByName('house-garage-display');
+  assert(surface.width>=4&&surface.height>=2,'The wall display must retain its large format.');
   scene.updateMatrixWorld(true);
-  const occluders=[];
-  scene.traverse(node=>{if(node.isMesh&&!node.userData.pickThrough)occluders.push(node);});
-  function checkGlass(display,pose,fov,aspect,framed=true){
+  const occluders=[],garageGlasses=[];
+  scene.traverse(node=>{
+    if(node.isMesh&&!node.userData.pickThrough)occluders.push(node);
+    if(node.name.startsWith('house-garage-display'))garageGlasses.push(node);
+  });
+  assert.deepEqual(garageGlasses,[glass]);
+  function checkGlass(pose,fov,aspect){
     const camera=new THREE.PerspectiveCamera(fov,aspect,.1,160);
     camera.position.set(...pose.position);camera.lookAt(...pose.target);camera.updateMatrixWorld();
-    const glass=display.monitor.getObjectByName('house-garage-display-'+display.id);
-    const {width,height}=display.surface;
-    assert(width>1.92&&height>1.20,'A gallery screen is no larger than the old single monitor.');
     for(const u of [-.48,0,.48])for(const v of [-.48,0,.48]){
-      const point=glass.localToWorld(new THREE.Vector3(u*width,v*height,0)),direction=point.clone().sub(camera.position);
+      const point=glass.localToWorld(new THREE.Vector3(u*surface.width,v*surface.height,0)),direction=point.clone().sub(camera.position);
       const hit=new THREE.Raycaster(camera.position,direction.clone().normalize(),0,direction.length()+.15).intersectObjects(occluders,false)[0];
-      assert.equal(hit?.object,glass,display.id+' is masked by '+hit?.object.name);
+      assert.equal(hit?.object?.uuid,glass.uuid,'The display is masked by '+hit?.object.name);
       const p=point.project(camera);
-      if(framed)assert(Math.abs(p.x)<.99&&Math.abs(p.y)<.99,display.id+' is cropped.');
+      assert(Math.abs(p.x)<.99&&Math.abs(p.y)<.99,'The wall display is cropped at '+aspect);
     }
-    const dest=[camera.position.x,camera.position.z];
+  }
+  const approach=[3.1,2.65];
+  for(const [width,height,fov] of [[1365,852,50],[1024,768,50],[768,1024,50],[390,692,78],[390,796,78],[360,900,78],[320,915,78],[740,390,78]]){
+    const aspect=width/height,pose=cameraForViewport(aspect,fov);
+    checkGlass(pose,fov,aspect);
+    const dest=[pose.position[0],pose.position[2]];
     assert(canStand(dest,obstacles,bounds),'The visitor is inside a wall or vehicle.');
+    const path=floorPath(approach,dest,obstacles,bounds);
+    assert.deepEqual(path.at(-1),dest);
+    for(let i=1;i<path.length;i++)assert(segmentClear(path[i-1],path[i],obstacles,bounds));
   }
-  for(const [width,height,fov] of [[1365,852,50],[390,692,78],[390,796,78],[360,900,78]]){
-    const aspect=width/height;house.garage.setViewport(aspect);
-    const panorama=overviewForViewport(aspect,fov);
-    for(const display of displays){
-      checkGlass(display,panorama,fov,aspect);
-      const detail=display.cameraForViewport(aspect,fov);
-      checkGlass(display,detail,fov,aspect);
-      const path=floorPath([panorama.position[0],panorama.position[2]],[detail.position[0],detail.position[2]],obstacles,bounds);
-      for(let i=1;i<path.length;i++)assert(segmentClear(path[i-1],path[i],obstacles,bounds));
-    }
-  }
-  const entry={position:[3.1,EYE_HEIGHT,2.65],target:[2.28,4,-11.6]};
-  house.garage.setViewport(16/9);
-  for(const display of displays)checkGlass(display,entry,50,16/9);
+  checkGlass({position:[approach[0],EYE_HEIGHT,approach[1]],target:surface.position},50,16/9);
 });
 
 test('screen artwork maps once across the entire physical display',()=>{
