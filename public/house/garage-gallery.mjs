@@ -1,4 +1,3 @@
-import { GARAGE_VIEWS } from './garage-views.mjs';
 import { EYE_HEIGHT } from './house-navigation.mjs';
 import { setMetreUV } from './house-materials.mjs';
 
@@ -47,75 +46,42 @@ export function buildGarageGallery({ T, root, roof, mesh, box, basic, material, 
   battens.forEach(([x,y,z],i)=>cedar.setMatrixAt(i,matrix.makeTranslation(x,y,z)));root.add(cedar);
   for(const z of [-6.95,-9.35])
     box([right-left-.08,.12,.09],'#866D54',[centreX,sideTop(z)-.06,z],roof,'house-gallery-timber-beam','wood',.014);
-  solid([right-left-.22,.16,.25],'#65736E',[centreX,.08,back+.20],'house-gallery-service-plinth','metal');
-  const screenZ=back+.235, pitch=2.55;
-  const layout = {
-    garage:         [centreX,5.65,4.18,1.63],
-    interventions:  [centreX-pitch,3.94,2.41,1.45],
-    composants:     [centreX,3.94,2.41,1.45],
-    assurance:      [centreX+pitch,3.94,2.41,1.45],
-    depenses:       [centreX-pitch,2.34,2.41,1.45],
-    statistiques:   [centreX,2.34,2.41,1.45],
-    graphiques:     [centreX+pitch,2.34,2.41,1.45],
-  };
-  const displays = GARAGE_VIEWS.map(({ id, label: title }) => {
-    const [x,y,width,height] = layout[id];
-    const z=screenZ,rotationY=0;
-    const monitor = new T.Group();
-    monitor.name = 'house-garage-monitor-' + id;
-    monitor.position.set(x,y,z); monitor.rotation.y = rotationY; root.add(monitor);
-    box([width*.82,.12,.13],'#515A55',[0,0,-.09],monitor,'house-gallery-wall-mount','metal',.014);
-    box([width+.086,height+.088,.073], '#53615E', [0,0,0], monitor, 'house-garage-monitor-case', 'metal', .025);
-    box([width+.061,height+.064,.027], '#1B2929', [0,0,.041], monitor, 'house-garage-monitor-bezel', 'rubber', .014);
-    // The standby glass remains part of the actual 3D scene, including its reflections.
-    const art = canvasTexture((ctx,n) => {
-      ctx.scale(n/800,n/450);
-      const gradient=ctx.createLinearGradient(0,0,800,450);
-      gradient.addColorStop(0,'#173D3A');gradient.addColorStop(1,'#2B514A');
-      ctx.fillStyle=gradient;ctx.fillRect(0,0,800,450);
-      ctx.fillStyle='#BADACD';ctx.font='500 29px system-ui, sans-serif';ctx.fillText('Garapp',42,69);
-      ctx.fillStyle='#FAF6EB';ctx.font='600 53px system-ui, sans-serif';ctx.fillText(title,40,252,720);
-    },256);
-    const glass=mesh(displayGeometry(width,height,.014), basic('#FFFFFF',{map:art}), [0,0,.059], monitor, 'house-garage-display-'+id);
-    glass.castShadow=glass.receiveShadow=false;
-    const centre=glass.getWorldPosition(new T.Vector3()).toArray();
-    return {
-      id, monitor, surface:{ position:centre, width,height,rotationY },
-      label:centre,
-      cameraForViewport(aspect,fov) {
-        const tangent=Math.tan(fov*Math.PI/360);
-        const distance=Math.max(width/(1.70*aspect*tangent),height/(1.68*tangent),(centre[1]-EYE_HEIGHT)*1.25,1.65);
-        return {position:[centre[0],EYE_HEIGHT,Math.min(screenZ+distance,front-.43)],target:[...centre]};
-      }
-    };
-  });
-  let portrait=false;
-  function setViewport(aspect) {
-    const next=aspect<1;
-    if(next===portrait)return false;
-    portrait=next;
-    for(const [index,display] of displays.entries()){
-      let [x,y]=layout[display.id];
-      if(portrait&&index>0){
-        x=centreX+((index-1)%2-.5)*pitch;
-        y=4.04-Math.floor((index-1)/2)*1.57;
-      }
-      display.monitor.position.set(x,y,screenZ);
-      display.monitor.updateMatrixWorld(true);
-      display.surface.position[0]=x;
-      display.surface.position[1]=y;
-    }
-    return true;
-  }
-  function overviewForViewport(aspect,fov) {
-    // Both vantage points are on the workshop floor, beyond the parked car.
+  // This partition faces the parking bay. The left-hand aisle leads into the rear workshop.
+  const partitionZ=-6.52, partitionLeft=.62, partitionRight=5.19;
+  const screenX=(partitionLeft+partitionRight)/2, screenZ=partitionZ+.235;
+  solid([partitionRight-partitionLeft,sideTop(partitionZ),.18],'#DDDCD3',
+    [screenX,sideTop(partitionZ)/2,partitionZ],'house-garage-service-wall');
+
+  const width=4.18, height=width*9/16;
+  const monitor=new T.Group();
+  monitor.name='house-garage-wall-monitor';
+  monitor.position.set(screenX,2.91,screenZ);
+  root.add(monitor);
+  box([width*.82,.12,.13],'#515A55',[0,0,-.09],monitor,'house-gallery-wall-mount','metal',.014);
+  box([width+.086,height+.088,.073],'#53615E',[0,0,0],monitor,'house-garage-monitor-case','metal',.025);
+  box([width+.061,height+.064,.027],'#1B2929',[0,0,.041],monitor,'house-garage-monitor-bezel','rubber',.014);
+  const art=canvasTexture((ctx,n)=>{
+    ctx.scale(n/800,n/450);
+    const gradient=ctx.createLinearGradient(0,0,800,450);
+    gradient.addColorStop(0,'#173D3A');gradient.addColorStop(1,'#2B514A');
+    ctx.fillStyle=gradient;ctx.fillRect(0,0,800,450);
+    ctx.fillStyle='#FAF6EB';ctx.font='600 65px system-ui, sans-serif';ctx.fillText('Garapp',42,247);
+  },256);
+  const glass=mesh(displayGeometry(width,height,.014),basic('#FFFFFF',{map:art}),[0,0,.059],monitor,'house-garage-display');
+  glass.castShadow=glass.receiveShadow=false;
+  const surface={position:glass.getWorldPosition(new T.Vector3()).toArray(),width,height,rotationY:0};
+
+  function cameraForViewport(aspect,fov) {
     const tangent=Math.tan(fov*Math.PI/360);
-    const distance=aspect<1?Math.max(5.05/(1.76*aspect*tangent),6.35/(1.74*tangent),4.8)
-      :Math.max(7.65/(1.73*aspect*tangent),4.95/(1.58*tangent),5.85);
-    return {position:[centreX,EYE_HEIGHT,Math.min(-2.92,screenZ+distance)],target:[centreX,aspect<1?3.06:4.00,screenZ]};
+    const distance=Math.max(width/(1.74*aspect*tangent),height/(1.46*tangent),2.85);
+    const z=Math.min(surface.position[2]+distance,2.70);
+    // A narrow portrait view needs more distance. Stand in the aisle beside the car.
+    const aisle=Math.max(0,Math.min(1,(z+4.05)/1.1));
+    const x=screenX+(4.67-screenX)*aisle;
+    return {position:[x,EYE_HEIGHT,z],target:[...surface.position]};
   }
   return {
-    displays,setViewport,overviewForViewport,
+    display:{monitor,surface,cameraForViewport},
     contains:([x,,z])=>z>=back&&z<=6.78&&x>(z<front?left:.81)&&x<(z<shoulder?right:5.21),
   };
 }

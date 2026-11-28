@@ -27,7 +27,7 @@ test('only known applications can be launched inside the office desktop',()=>{
   assert.deepEqual(parseRoute('?app=garapp&room=office&program=finapp'),{app:'garapp'});
 });
 
-test('the garage wall and its seven displays have independent, shareable routes',()=>{
+test('all seven Garapp sections have shareable links to the single garage screen',()=>{
   const garage={app:'ensemble',room:'garage'};
   for(const view of ['garage','interventions','composants','assurance','depenses','statistiques','graphiques']){
     const route={...garage,view};

@@ -69,7 +69,9 @@ body:has(.plan-is-fallback) .experience-utilities,body:has(.plan-is-fallback) .s
 }
 @media(prefers-reduced-motion:reduce){.plan-house button{transition:none!important}}
 
-/* The gaming wing keeps the shared controls readable against its dark materials. */
+@media(max-height:640px){
+ .plan-host.plan-house[data-room=garage]:not(.plan-is-fallback){height:100dvh;min-height:0}
+}
 .plan-house.garage-panorama .plan-instruction{display:none}
 .plan-house.garage-panorama .plan-compass,.plan-house.garage-panorama .plan-movement{bottom:48px}
 .plan-house.garage-panorama .compass-name{display:none}
@@ -77,6 +79,10 @@ body:has(.garage-panorama) .experience-utilities{background:linear-gradient(#e7e
 @media(min-width:761px){
  .plan-house.garage-panorama .plan-compass{padding:3px 6px}
  .plan-house.garage-panorama .plan-movement{display:flex}
+}
+@media(min-width:600px) and (max-height:500px) and (orientation:landscape){
+ .plan-house.garage-panorama .plan-compass,.plan-house.garage-panorama .plan-movement{display:flex;bottom:37px}
+ .plan-house.garage-panorama .plan-compass{width:auto;max-width:none;padding:2px 5px}
 }
 body:has(.plan-house[data-room=gaming]) .experience-utilities,body:has(.plan-house[data-room=gaming]) .site-footer{color:#dce5f6;background:linear-gradient(#10182d55,transparent)}
 body:has(.plan-house[data-room=gaming]) .site-footer>a:first-child{color:#e7efff}
