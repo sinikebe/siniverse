@@ -28,7 +28,7 @@ export function createGarageScreen(host, api, { onSelect, onExit, onChange }) {
   const wallButton = dialog.querySelector('#garage-select-garage');
   const toolbar = dialog.querySelector('.garage-toolbar');
   const title = dialog.querySelector('#garage-screen-title');
-  let surface, world, frame;
+  let surface, frame;
   let visible = false, expanded = false, withoutWorld = false;
   let requestedView = 'garage', pendingHash = null, enlargeFromWall = null;
 
@@ -105,8 +105,7 @@ export function createGarageScreen(host, api, { onSelect, onExit, onChange }) {
   });
 
   return {
-    attach(nextWorld, spec) {
-      world = nextWorld;
+    attach(world, spec) {
       panel.style.aspectRatio = spec.width + ' / ' + spec.height;
       surface = world.surface({ ...spec, pixels: 880, layer: projection }, panel);
       surface.setEnabled(visible);

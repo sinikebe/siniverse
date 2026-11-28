@@ -111,8 +111,9 @@ body.garage-screen-open { overflow: hidden; }
 }
 @media (max-width: 759px) {
   .garage-screen:not(.is-fallback, .is-expanded) .garage-panel.world-surface {
-    width: clamp(320px, 94vw, 640px) !important;
+    /* Let the car summary fit between Garapp's header and its bottom dock. */
+    width: 660px !important;
     height: auto !important;
   }
-  #garage-select-garage { font-size: 15px; }
+  .garage-screen:not(.is-fallback) #garage-select-garage { min-height: 58px; font-size: 24px; }
 }

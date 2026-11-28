@@ -73,7 +73,7 @@ export function buildGarageGallery({ T, root, roof, mesh, box, basic, material, 
 
   function cameraForViewport(aspect,fov) {
     const tangent=Math.tan(fov*Math.PI/360);
-    const distance=Math.max(width/(1.74*aspect*tangent),height/(1.46*tangent));
+    const distance=Math.max(width/(1.74*aspect*tangent),height/(1.46*tangent),2.85);
     const z=Math.min(surface.position[2]+distance,2.70);
     // A narrow portrait view needs more distance. Stand in the aisle beside the car.
     const aisle=Math.max(0,Math.min(1,(z+4.05)/1.1));
