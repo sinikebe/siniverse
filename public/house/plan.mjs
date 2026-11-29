@@ -9,6 +9,7 @@ import { createGamingLibrary } from './gaming-library.mjs';
 import { EYE_HEIGHT, canStand, segmentClear, stepOnFloor, lookOnFloor, blendLook, floorPath, pointAlong } from './house-navigation.mjs';
 
 const APPROACH={position:[-2.3,EYE_HEIGHT,5.7],target:[-2.3,EYE_HEIGHT,1.8]};
+const GARAGE_APPROACH={position:[3.05,EYE_HEIGHT,5.7],target:[3.05,1.5,3.52]};
 const STREET_VIEW={position:APPROACH.position,target:[-15,1.45,25]};
 const BUREAU={position:[-2.85,EYE_HEIGHT,2.7],target:[-2.85,1.5,-2.6]};
 const OVERVIEW={position:[11,7,24],target:[-3,1.5,1.5]};
@@ -263,11 +264,12 @@ export function mountPlan(host,initialState,api){
   async function interpolatePose(end,duration,token){
     const start=world.getPose();await world.animate(api.reducedMotion?0:duration,t=>{if(token!==revision||failed)return;const s=t*t*(3-2*t);setPose({position:mix(start.position,end.position,s),target:mix(start.target,end.target,s)});});
   }
-  async function walkTo(end,{instant=false,token=revision}={}){
+  async function walkTo(end,{instant=false,token=revision,approach=APPROACH}={}){
     if(instant){mode='walk';setPose(end);lastJourney=[];return;}
     if(mode==='overview'){
-      await interpolatePose({position:[-2.3,5.2,5.7],target:[-2.3,1.5,2.3]},450,token);if(token!==revision||failed)return;
-      await interpolatePose(APPROACH,350,token);if(token!==revision||failed)return;mode='walk';
+      const [x,,z]=approach.position;
+      await interpolatePose({position:[x,5.2,z],target:approach.target},450,token);if(token!==revision||failed)return;
+      await interpolatePose(approach,350,token);if(token!==revision||failed)return;mode='walk';
     }
     const start=world.getPose(),a=[start.position[0],start.position[2]],b=[end.position[0],end.position[2]],path=floorPath(a,b,obstacles,bounds);
     lastJourney.push(...path.map(p=>[p[0],EYE_HEIGHT,p[1]]));
@@ -379,7 +381,7 @@ export function mountPlan(host,initialState,api){
       officeDesktop.open({program:state.program,expanded:keepOffice?officeDesktop.isExpanded():undefined,focus:false});pendingOpen=false;
     }else if(state.room==='garage'){
       pendingOpen=true;setPreview(null);
-      if(!stayAtScreen)await walkTo(garagePose(),{instant,token});
+      if(!stayAtScreen)await walkTo(garagePose(),{instant,token,approach:GARAGE_APPROACH});
       if(token!==revision||failed)return;
       atGarageDisplay=true;setPose(garagePose());
       if(state.view)garageScreen.open({view:state.view,focus:false});

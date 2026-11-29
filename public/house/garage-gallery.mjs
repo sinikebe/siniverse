@@ -46,16 +46,17 @@ export function buildGarageGallery({ T, root, roof, mesh, box, basic, material, 
   battens.forEach(([x,y,z],i)=>cedar.setMatrixAt(i,matrix.makeTranslation(x,y,z)));root.add(cedar);
   for(const z of [-6.95,-9.35])
     box([right-left-.08,.12,.09],'#866D54',[centreX,sideTop(z)-.06,z],roof,'house-gallery-timber-beam','wood',.014);
-  // This partition faces the parking bay. The left-hand aisle leads into the rear workshop.
+  // The left-hand aisle leads past the parking bay into the rear workshop.
   const partitionZ=-6.52, partitionLeft=.62, partitionRight=5.19;
-  const screenX=(partitionLeft+partitionRight)/2, screenZ=partitionZ+.235;
   solid([partitionRight-partitionLeft,sideTop(partitionZ),.18],'#DDDCD3',
-    [screenX,sideTop(partitionZ)/2,partitionZ],'house-garage-service-wall');
+    [(partitionLeft+partitionRight)/2,sideTop(partitionZ)/2,partitionZ],'house-garage-service-wall');
 
   const width=4.18, height=width*9/16;
   const monitor=new T.Group();
   monitor.name='house-garage-wall-monitor';
-  monitor.position.set(screenX,2.91,screenZ);
+  // The near edge stops just inside the roller door on the right-hand wall.
+  monitor.position.set(5.019,1.68,.58);
+  monitor.rotation.y=-Math.PI/2;
   root.add(monitor);
   box([width*.82,.12,.13],'#515A55',[0,0,-.09],monitor,'house-gallery-wall-mount','metal',.014);
   box([width+.086,height+.088,.073],'#53615E',[0,0,0],monitor,'house-garage-monitor-case','metal',.025);
@@ -69,16 +70,18 @@ export function buildGarageGallery({ T, root, roof, mesh, box, basic, material, 
   },256);
   const glass=mesh(displayGeometry(width,height,.014),basic('#FFFFFF',{map:art}),[0,0,.059],monitor,'house-garage-display');
   glass.castShadow=glass.receiveShadow=false;
-  const surface={position:glass.getWorldPosition(new T.Vector3()).toArray(),width,height,rotationY:0};
+  const surface={position:glass.getWorldPosition(new T.Vector3()).toArray(),width,height,rotationY:monitor.rotation.y};
 
   function cameraForViewport(aspect,fov) {
-    const tangent=Math.tan(fov*Math.PI/360);
-    const distance=Math.max(width/(1.74*aspect*tangent),height/(1.46*tangent),2.85);
-    const z=Math.min(surface.position[2]+distance,2.70);
-    // A narrow portrait view needs more distance. Stand in the aisle beside the car.
-    const aisle=Math.max(0,Math.min(1,(z+4.05)/1.1));
-    const x=screenX+(4.67-screenX)*aisle;
-    return {position:[x,EYE_HEIGHT,z],target:[...surface.position]};
+    const halfWidth=aspect*Math.tan(fov*Math.PI/360);
+    const narrow=Math.max(0,Math.min(1,(.39-halfWidth)/.11));
+    const landscape=fov>60?Math.max(0,Math.min(1,(aspect-.75)/.65)):0;
+    const x=2.60+.57*narrow+.35*landscape, z=4.09+.22*narrow-.94*landscape;
+    // Bisect the angles to the two ends of the oblique glass so its near edge
+    // stays in the frame even when looking in from the narrow portrait view.
+    const [sx,sy,sz]=surface.position, dx=sx-x;
+    const yaw=(Math.atan2(sz-width/2-z,dx)+Math.atan2(sz+width/2-z,dx))/2;
+    return {position:[x,EYE_HEIGHT,z],target:[sx,sy,z+dx*Math.tan(yaw)]};
   }
   return {
     display:{monitor,surface,cameraForViewport},

@@ -622,6 +622,10 @@ async function run() {
       })+')()','The entrance labels must have separate touch targets on mobile.');
     }
     await click('#plan-garage-entry');await garageReady();
+    const arrival=(await houseInspect()).scene;
+    const [firstStep]=arrival.journey,car=arrival.obstacles.find(obstacle=>obstacle.tag==='parked-car');
+    assert(firstStep&&firstStep[0]>1.1&&firstStep[0]<5&&firstStep[2]>3.52,'The garage door must approach the screen from the driveway.');
+    assert(arrival.journeyClear&&arrival.journey.every(point=>point[2]>car.maxZ),'The route from the garage door must stay in front of the car.');
     const requestsBeforeArrival=garappRequests;
     await navigate(rootHome+'?room=garage');await garageReady();await checkWall();
     assert.equal(garappRequests,requestsBeforeArrival+1,'Entering the garage must fetch exactly one Garapp document.');
