@@ -2,7 +2,7 @@
 
 Le plan-séquence est l’unique accueil, à `/`. Le bureau ouvre Finapp et Branchlab, le garage donne accès à Garapp et la salle gaming accueille les jeux.
 
-Un grand écran mural affiche Garapp dès l’entrée dans le garage. La porte du garage, la voiture et le lien `/?room=garage` mènent à l’écran. On peut aussi entrer à pied depuis le bureau.
+Le grand écran Garapp se trouve sur le mur de droite en entrant par la porte du garage, côté rue. Depuis la vue d’ensemble, le bouton « Garage » suit l’allée et s’arrête au seuil, devant la voiture. On peut aussi rejoindre l’écran depuis le bureau, en sélectionnant la voiture ou grâce au lien `/?room=garage`.
 
 L’écran charge une seule instance de `https://garapp.siniverse.cc`. On peut naviguer entre les rubriques de Garapp sur le mur ou agrandir l’écran pour travailler. L’application garde la rubrique et la saisie en cours entre les deux affichages. Le lien `/?room=garage&view=interventions` ouvre directement le journal. Les autres rubriques sont `garage`, `composants`, `assurance`, `depenses`, `statistiques` et `graphiques`. Garapp reste utilisable sans 3D. La fiche `/?app=garapp` présente le projet.
 

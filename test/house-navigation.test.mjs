@@ -135,39 +135,60 @@ test('the sculpted car has outward body panels and genuinely open wheel arches',
   }
 });
 
-test('one large wall display is visible from the car and fully framed from an accessible floor position',()=>{
+test('the large Garapp screen is visible at the street door and reachable directly from the driveway',()=>{
   const {monitor,surface,cameraForViewport}=house.garage.display;
   const glass=monitor.getObjectByName('house-garage-display');
   assert(surface.width>=4&&surface.height>=2,'The wall display must retain its large format.');
   scene.updateMatrixWorld(true);
+  const threshold=new THREE.Box3().setFromObject(scene.getObjectByName('house-garage-threshold'));
+  const doorway=threshold.getCenter(new THREE.Vector3());
+  const driveway=scene.getObjectByName('house-driveway').getWorldPosition(new THREE.Vector3());
+  const start=[driveway.x,driveway.z];
+  const parkedCar=obstacles.find(obstacle=>obstacle.tag==='parked-car');
+  function distanceToDoor([x,,z]){
+    const dx=Math.max(threshold.min.x-x,0,x-threshold.max.x);
+    return Math.hypot(dx,z-doorway.z);
+  }
+  assert(distanceToDoor(surface.position)<3,'The monitor must be mounted within three metres of the garage opening.');
+  assert(glass.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...surface.position))<.03,'Garapp must project onto the physical glass.');
+  const normal=new THREE.Vector3(Math.sin(surface.rotationY),0,Math.cos(surface.rotationY));
+  assert(normal.dot(glass.getWorldDirection(new THREE.Vector3()))>.999,'The interactive surface faces away from the glass.');
   const occluders=[],garageGlasses=[];
   scene.traverse(node=>{
     if(node.isMesh&&!node.userData.pickThrough)occluders.push(node);
     if(node.name.startsWith('house-garage-display'))garageGlasses.push(node);
   });
   assert.deepEqual(garageGlasses,[glass]);
-  function checkGlass(pose,fov,aspect){
-    const camera=new THREE.PerspectiveCamera(fov,aspect,.1,160);
-    camera.position.set(...pose.position);camera.lookAt(...pose.target);camera.updateMatrixWorld();
-    for(const u of [-.48,0,.48])for(const v of [-.48,0,.48]){
-      const point=glass.localToWorld(new THREE.Vector3(u*surface.width,v*surface.height,0)),direction=point.clone().sub(camera.position);
-      const hit=new THREE.Raycaster(camera.position,direction.clone().normalize(),0,direction.length()+.15).intersectObjects(occluders,false)[0];
-      assert.equal(hit?.object?.uuid,glass.uuid,'The display is masked by '+hit?.object.name);
-      const p=point.project(camera);
-      assert(Math.abs(p.x)<.99&&Math.abs(p.y)<.99,'The wall display is cropped at '+aspect);
+  function checkGlass(eye,camera,samples=[-.48,0,.48]){
+    for(const u of samples)for(const v of samples){
+      const point=glass.localToWorld(new THREE.Vector3(u*surface.width,v*surface.height,0)),direction=point.clone().sub(eye);
+      const hit=new THREE.Raycaster(eye,direction.clone().normalize(),0,direction.length()+.15).intersectObjects(occluders,false)[0];
+      assert.equal(hit?.object?.uuid,glass.uuid,'The display at '+[u,v]+' is masked by '+hit?.object.name+' from '+eye.toArray());
+      if(camera){
+        const p=point.project(camera);
+        assert(Math.abs(p.x)<.99&&Math.abs(p.y)<.99,'The wall display is cropped at '+camera.aspect);
+      }
     }
   }
-  const approach=[3.1,2.65];
+  const thresholdEye=new THREE.Vector3(doorway.x,EYE_HEIGHT,doorway.z);
+  checkGlass(thresholdEye,null,[0]);
+  // A visitor on the half of the threshold nearest the monitor can see the whole glass.
+  const nearJamb=surface.position[0]>doorway.x?threshold.max.x:threshold.min.x;
+  thresholdEye.x=(doorway.x+nearJamb)/2;
+  assert(canStand([thresholdEye.x,thresholdEye.z],obstacles,bounds));
+  checkGlass(thresholdEye);
   for(const [width,height,fov] of [[1365,852,50],[1024,768,50],[768,1024,50],[390,692,78],[390,796,78],[360,900,78],[320,915,78],[740,390,78]]){
     const aspect=width/height,pose=cameraForViewport(aspect,fov);
-    checkGlass(pose,fov,aspect);
+    const camera=new THREE.PerspectiveCamera(fov,aspect,.1,160);
+    camera.position.set(...pose.position);camera.lookAt(...pose.target);camera.updateMatrixWorld();
+    checkGlass(camera.position,camera);
+    assert(distanceToDoor(pose.position)<2.5,'Viewing the monitor should only take a few steps from the threshold.');
     const dest=[pose.position[0],pose.position[2]];
     assert(canStand(dest,obstacles,bounds),'The visitor is inside a wall or vehicle.');
-    const path=floorPath(approach,dest,obstacles,bounds);
-    assert.deepEqual(path.at(-1),dest);
-    for(let i=1;i<path.length;i++)assert(segmentClear(path[i-1],path[i],obstacles,bounds));
+    assert(dest[1]>parkedCar.maxZ,'The visitor had to walk past the front of the car.');
+    assert(segmentClear(start,dest,obstacles,bounds),'The driveway should lead straight to the reading position.');
+    assert.deepEqual(floorPath(start,dest,obstacles,bounds),[start,dest]);
   }
-  checkGlass({position:[approach[0],EYE_HEIGHT,approach[1]],target:surface.position},50,16/9);
 });
 
 test('screen artwork maps once across the entire physical display',()=>{
