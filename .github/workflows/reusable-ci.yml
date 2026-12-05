@@ -15,6 +15,9 @@ on:
       version_tag:
         type: string
         default: ''
+    outputs:
+      published:
+        value: ${{ jobs.app.outputs.published }}
     secrets:
       CLOUDFLARE_ACCOUNT_ID:
         required: false
@@ -35,6 +38,8 @@ jobs:
     if: github.event.repository.private == false && contains(fromJSON('["sinikebe/siniverse","sinikebe/finapp","sinikebe/Garapp","sinikebe/branchlab"]'), github.repository) && (github.event_name != 'pull_request' || github.event.action != 'closed')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     env:
       CI: true
       WRANGLER_SEND_METRICS: false
@@ -94,6 +99,7 @@ jobs:
       - name: Validate Worker packaging without Cloudflare credentials
         run: node .siniverse-ci/automation/ci.mjs dry-run
       - name: Publish the sealed dist and verify HTTPS
+        id: publish
         if: github.event_name != 'pull_request' && steps.context.outputs.publish == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

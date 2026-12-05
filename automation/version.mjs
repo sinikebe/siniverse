@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 export const EPOCH = 'siniverse-reset-0.0.1-v1';
 export const PREFIX = 'siniverse-version/';
+export const ALIGNED_PREFIX = 'siniverse-aligned-version/';
 export const VERSION_POLICY = 'channel-patch-minor-v1';
+export const ALIGNED_POLICY = 'production-aligned-dev-v1';
 const SHA = /^[a-f0-9]{40}$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const channels = new Set(['main', 'dev']);
@@ -35,12 +37,15 @@ export function bumpVersion(version, level) {
   return parts.join('.');
 }
 
-export function tagName(channel, version) {
+export function tagName(channel, version, { aligned = false } = {}) {
   invariant(channels.has(channel), 'Only main/dev version channels are allowed.');
-  return PREFIX + channel + '/v' + assertVersion(version);
+  invariant(!aligned || channel === 'dev', 'Only dev has production-aligned tags.');
+  return (aligned ? ALIGNED_PREFIX : PREFIX) + channel + '/v' + assertVersion(version);
 }
 
 export function parseTag(name) {
+  const aligned = /^siniverse-aligned-version\/dev\/v(.+)$/.exec(name || '');
+  if (aligned) return { channel: 'dev', version: assertVersion(aligned[1]), aligned: true };
   const match = /^siniverse-version\/(main|dev)\/v(.+)$/.exec(name || '');
   invariant(match, 'Invalid Siniverse version tag.');
   return { channel: match[1], version: assertVersion(match[2]) };
@@ -72,7 +77,7 @@ export function githubVersionClient(repository, token, fetcher = fetch) {
     invariant(method === 'GET' || (method === 'POST' && [prefix + '/git/tags', prefix + '/git/refs'].includes(path)),
       'Version automation may only read repository metadata or create immutable tags.');
     if (method === 'POST' && path.endsWith('/git/refs')) {
-      invariant(typeof body?.ref === 'string' && body.ref.startsWith('refs/tags/' + PREFIX), 'Only version tag refs may be created.');
+      invariant(typeof body?.ref === 'string' && body.ref.startsWith('refs/tags/'), 'Only version tag refs may be created.');
       parseTag(body.ref.slice('refs/tags/'.length));
     }
     let response;
@@ -100,7 +105,7 @@ async function paginate(path, request) {
 
 export async function versionTags(repository, request) {
   const values = await paginate('/repos/' + repository + '/tags', request);
-  const tags = values.filter(value => value.name?.startsWith(PREFIX));
+  const tags = values.filter(value => value.name?.startsWith(PREFIX) || value.name?.startsWith(ALIGNED_PREFIX));
   for (const tag of tags) { parseTag(tag.name); invariant(SHA.test(tag.commit?.sha || ''), 'Version tag must target an exact commit.'); }
   invariant(new Set(tags.map(tag => tag.name)).size === tags.length, 'Duplicate version tag names.');
   return tags;
@@ -112,8 +117,29 @@ export function validateRecord(record, name, repository, sha) {
     && record.channel === parsed.channel && record.version === parsed.version && record.sha === sha && SHA.test(sha || ''),
   'Version tag metadata does not match its immutable name, repository, channel and commit.');
   invariant(SHA.test(record.automationRef || '') && /^[1-9]\d*$/.test(record.runId || ''), 'Version tag provenance is incomplete.');
-  invariant(['reset', 'major', 'minor', 'patch', 'promotion'].includes(record.bump), 'Invalid recorded version increment.');
   invariant(record.pullRequest === null || (Number.isSafeInteger(record.pullRequest) && record.pullRequest > 0), 'Invalid recorded pull request.');
+  if (record.productionBase != null) {
+    const production = parseTag(record.productionBase.tag);
+    invariant(record.channel === 'dev' && production.channel === 'main' && production.version === record.productionBase.version
+      && SHA.test(record.productionBase.sha || ''), 'Invalid production baseline for dev.');
+  }
+  if (parsed.aligned) {
+    const baseline = record.productionBase?.version;
+    invariant(record.versionPolicy === ALIGNED_POLICY && baseline && record.source === null,
+      'An aligned dev tag requires exact production provenance.');
+    if (record.priorTag === null) {
+      invariant(record.bump === 'alignment' && record.version === baseline,
+        'An aligned dev series must start at the production version.');
+    } else {
+      const previous = parseTag(record.priorTag);
+      invariant(previous.aligned && versionSeries(previous.version) === versionSeries(baseline)
+        && compareVersions(previous.version, baseline) >= 0
+        && record.bump === 'patch' && record.version === bumpVersion(previous.version, 'patch'),
+      'An aligned dev integration must advance the patch of its production series once.');
+    }
+    return record;
+  }
+  invariant(['reset', 'major', 'minor', 'patch', 'promotion'].includes(record.bump), 'Invalid recorded version increment.');
   invariant(record.versionPolicy === undefined || record.versionPolicy === VERSION_POLICY, 'Unknown version assignment policy.');
   if (record.priorTag === null) {
     if (record.channel === 'dev') invariant(record.version === '0.0.1' && record.bump === 'reset', 'Only the reset may start the dev channel.');
@@ -142,11 +168,6 @@ export function validateRecord(record, name, repository, sha) {
       invariant(record.bump === 'patch' && record.version === bumpVersion(baseline, 'patch'), 'A dev integration must increment the patch exactly once.');
     }
   }
-  if (record.productionBase != null) {
-    const production = parseTag(record.productionBase.tag);
-    invariant(record.channel === 'dev' && production.channel === 'main' && production.version === record.productionBase.version
-      && SHA.test(record.productionBase.sha || ''), 'Invalid production baseline for dev.');
-  }
   return record;
 }
 
@@ -170,13 +191,26 @@ export async function readVersionRecord(repository, tag, request) {
   return validated;
 }
 
+function versionSeries(version) {
+  return version.split('.').slice(0, 2).join('.');
+}
+
+function descendingVersions(a, b) {
+  return compareVersions(parseTag(b.name).version, parseTag(a.name).version);
+}
+
 export async function resolveVersionForSha(repository, channel, sha, request, catalog) {
   invariant(channels.has(channel) && SHA.test(sha || ''), 'An exact channel and source SHA are required to resolve a version.');
   const tags = catalog ?? await versionTags(repository, request);
   const matches = tags.filter(tag => parseTag(tag.name).channel === channel && tag.commit.sha === sha);
-  invariant(matches.length === 1, matches.length ? 'More than one version is assigned to the same channel/SHA.'
-    : 'No exact ' + channel + ' version tag exists for ' + sha + '; rerun after that channel assigns its version.');
-  return { name: matches[0].name, ...await readVersionRecord(repository, matches[0], request) };
+  const historical = matches.filter(tag => !parseTag(tag.name).aligned);
+  invariant(historical.length <= 1, 'More than one historical version is assigned to the same channel/SHA.');
+  const aligned = matches.filter(tag => parseTag(tag.name).aligned).sort(descendingVersions);
+  invariant(new Set(aligned.map(tag => versionSeries(parseTag(tag.name).version))).size === aligned.length,
+    'More than one version in a production series is assigned to the same dev SHA.');
+  const tag = aligned[0] ?? historical[0];
+  invariant(tag, 'No exact ' + channel + ' version tag exists for ' + sha + '; rerun after that channel assigns its version.');
+  return { name: tag.name, ...await readVersionRecord(repository, tag, request) };
 }
 
 async function assertCurrent(context, request) {
@@ -187,6 +221,7 @@ async function assertCurrent(context, request) {
 }
 
 async function ancestorRange(repository, head, previous, request) {
+  if (head === previous) return [];
   const pending = [], visited = new Set(), parents = new Map();
   let total;
   for (let page = 1; page <= 1000; page++) {
@@ -225,12 +260,10 @@ async function ancestorRange(repository, head, previous, request) {
   throw new Error('Version comparison pagination exceeded its safety bound.');
 }
 
-export function selectVersion(previous, channel, dev = null, production = null) {
+export function selectVersion(previous, channel, dev = null) {
   invariant(channels.has(channel), 'An exact version channel is required.');
   if (channel === 'dev') {
-    const baseline = production && compareVersions(production.version, previous) > 0 ? production.version : previous;
-    return { version: bumpVersion(baseline, 'patch'), bump: 'patch', source: null,
-      productionBase: production ? { tag: production.name, sha: production.sha, version: production.version } : null };
+    return { version: bumpVersion(previous, 'patch'), bump: 'patch', source: null };
   }
   invariant(dev, 'An exact tested dev version is required for production.');
   return { version: bumpVersion(previous, 'minor'), bump: 'minor',
@@ -239,7 +272,7 @@ export function selectVersion(previous, channel, dev = null, production = null) 
 
 async function createVersionTag(context, record, request) {
   invariant(await assertCurrent(context, request), 'The branch advanced during version assignment; use its next natural CI run.');
-  const name = tagName(record.channel, record.version);
+  const name = tagName(record.channel, record.version, { aligned: record.versionPolicy === ALIGNED_POLICY });
   validateRecord(record, name, context.repository, record.sha);
   const tag = await request('/repos/' + context.repository + '/git/tags', { method: 'POST', body: {
     tag: name, message: JSON.stringify(record), object: record.sha, type: 'commit',
@@ -266,6 +299,67 @@ export async function requireMainPromotion(repository, sha, request, pullRequest
   return assertMainPromotion(repository, sha, matches[0]);
 }
 
+async function integratedPullRequests(context, pending, request, pullRequests) {
+  const pendingSet = new Set(pending);
+  const prs = pullRequests ?? await paginate('/repos/' + context.repository + '/pulls?state=closed&base=' + context.channel, request);
+  const byCommit = new Map();
+  for (const pr of prs) {
+    if (!pr.merged_at || pr.base?.ref !== context.channel || pr.base?.repo?.full_name !== context.repository
+      || !pendingSet.has(pr.merge_commit_sha)) continue;
+    invariant(!byCommit.has(pr.merge_commit_sha), 'Ambiguous merged pull requests for a source SHA.');
+    byCommit.set(pr.merge_commit_sha, pr);
+  }
+  return byCommit;
+}
+
+export function latestProductionTag(catalog) {
+  return catalog.filter(tag => parseTag(tag.name).channel === 'main').sort(descendingVersions)[0];
+}
+
+// Keep the initial workflow-only migration on the production version. Any
+// application changes in that integration must earn their own dev patch.
+async function isAlignmentAdoption(context, source, candidate, request) {
+  const comparison = await request('/repos/' + context.repository + '/compare/' + source + '...' + candidate);
+  const workflow = '.github/workflows/ci.yml';
+  const allowed = new Set([workflow, '.github/workflows/pages.yml', 'AGENTS.md']);
+  return comparison.merge_base_commit?.sha === source && comparison.status === 'ahead'
+    && comparison.files?.some(file => file.filename === workflow && file.status === 'modified')
+    && comparison.files.every(file => allowed.has(file.filename) && !file.previous_filename);
+}
+
+async function assignAlignedDev(context, catalog, productionTag, request) {
+  const production = await readVersionRecord(context.repository, productionTag, request);
+  invariant(production.source, 'Dev alignment needs the verified source of the production promotion.');
+  const productionBase = { tag: productionTag.name, sha: production.sha, version: production.version };
+  const aligned = catalog.filter(tag => parseTag(tag.name).aligned);
+  const anchor = aligned.filter(tag => versionSeries(parseTag(tag.name).version) === versionSeries(production.version))
+    .sort(descendingVersions)[0];
+  let previous = anchor ? { name: anchor.name, ...await readVersionRecord(context.repository, anchor, request) } : null;
+  if (previous) invariant(previous.productionBase.tag === productionBase.tag && previous.productionBase.sha === productionBase.sha,
+    'The current dev series belongs to a different production promotion.');
+  const start = previous?.sha ?? production.source.sha;
+  const pending = await ancestorRange(context.repository, context.sha, start, request);
+  if (!previous) {
+    let baselineSha = start;
+    if (pending[0] === production.sha || (!aligned.length && pending.length
+      && await isAlignmentAdoption(context, start, pending[0], request))) baselineSha = pending.shift();
+    pending.unshift(baselineSha);
+  }
+  const byCommit = pending.length ? await integratedPullRequests(context, pending, request) : new Map();
+  for (const sha of pending) {
+    const record = {
+      schemaVersion: 1, epoch: EPOCH, repository: context.repository, channel: 'dev', sha,
+      version: previous ? bumpVersion(previous.version, 'patch') : production.version,
+      bump: previous ? 'patch' : 'alignment', pullRequest: byCommit.get(sha)?.number ?? null,
+      priorTag: previous?.name ?? null, source: null, versionPolicy: ALIGNED_POLICY, productionBase,
+      automationRef: context.automationRef, runId: context.runId,
+    };
+    previous = await createVersionTag(context, record, request);
+  }
+  invariant(previous?.sha === context.sha, 'No aligned version was assigned to the current source SHA.');
+  return { current: await assertCurrent(context, request), ...previous };
+}
+
 export async function assignVersion(context, request) {
   invariant(channels.has(context.channel) && SHA.test(context.sha || ''), 'Invalid version assignment ref.');
   if (!await assertCurrent(context, request)) return { current: false };
@@ -273,26 +367,18 @@ export async function assignVersion(context, request) {
     ? await paginate('/repos/' + context.repository + '/pulls?state=closed&base=main', request) : null;
   if (mainPullRequests) await requireMainPromotion(context.repository, context.sha, request, mainPullRequests);
   const catalog = await versionTags(context.repository, request);
+  const productionTag = context.channel === 'dev' ? latestProductionTag(catalog) : null;
+  if (productionTag) return assignAlignedDev(context, catalog, productionTag, request);
   const exact = catalog.filter(tag => parseTag(tag.name).channel === context.channel && tag.commit.sha === context.sha);
   if (exact.length) return { current: true, ...await resolveVersionForSha(context.repository, context.channel, context.sha, request, catalog) };
   const channelTags = catalog.filter(tag => parseTag(tag.name).channel === context.channel)
-    .sort((a, b) => compareVersions(parseTag(b.name).version, parseTag(a.name).version));
+    .sort(descendingVersions);
   let previous = channelTags.length ? { name: channelTags[0].name, ...await readVersionRecord(context.repository, channelTags[0], request) } : null;
   const pending = previous ? await ancestorRange(context.repository, context.sha, previous.sha, request) : [context.sha];
-  const pendingSet = new Set(pending);
-  const pullRequests = (mainPullRequests ?? await paginate('/repos/' + context.repository + '/pulls?state=closed&base=' + context.channel, request))
-    .filter(pr => pr.merged_at && pr.base?.ref === context.channel && pr.base?.repo?.full_name === context.repository && pendingSet.has(pr.merge_commit_sha));
-  const byCommit = new Map();
-  for (const pr of pullRequests) {
-    invariant(!byCommit.has(pr.merge_commit_sha), 'Ambiguous merged pull requests for a source SHA.');
-    byCommit.set(pr.merge_commit_sha, pr);
-  }
+  const byCommit = await integratedPullRequests(context, pending, request, mainPullRequests);
   // Each integration on dev's first-parent history counts once. Feature branch
   // ancestors imported by a merge are not separate dev integrations.
   const points = pending;
-  const productionTag = context.channel === 'dev' ? catalog.filter(tag => parseTag(tag.name).channel === 'main')
-    .sort((a, b) => compareVersions(parseTag(b.name).version, parseTag(a.name).version))[0] : null;
-  const production = productionTag ? { name: productionTag.name, ...await readVersionRecord(context.repository, productionTag, request) } : null;
   if (context.channel === 'main') for (const sha of points) assertMainPromotion(context.repository, sha, byCommit.get(sha));
   for (const sha of points) {
     const pr = byCommit.get(sha) || null;
@@ -301,7 +387,7 @@ export async function assignVersion(context, request) {
       dev = await resolveVersionForSha(context.repository, 'dev', pr.head.sha, request, catalog);
     }
     let selection = { version: '0.0.1', bump: 'reset', source: null };
-    if (previous) selection = selectVersion(previous.version, context.channel, dev, production);
+    if (previous) selection = selectVersion(previous.version, context.channel, dev);
     else if (dev) selection = selectVersion('0.0.1', 'main', dev);
     const record = { schemaVersion: 1, epoch: EPOCH, repository: context.repository, channel: context.channel,
       sha, version: selection.version, bump: selection.bump, pullRequest: pr?.number ?? null,

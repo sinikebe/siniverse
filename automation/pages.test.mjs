@@ -54,6 +54,7 @@ test('Pages authorizes only public application repositories and successful inter
     value => { value.repository.private = true; value.repository.visibility = 'private'; },
     value => { value.workflow_run.head_repository.full_name = 'someone/finapp'; },
     value => { value.workflow_run.event = 'pull_request'; },
+    value => { value.workflow_run.event = 'workflow_dispatch'; },
     value => { value.workflow_run.conclusion = 'failure'; },
     value => { value.workflow_run.head_branch = 'feature'; },
     value => { value.workflow_run.head_sha = 'invalid'; },
@@ -66,7 +67,7 @@ test('Pages authorizes only public application repositories and successful inter
   assert.throws(() => assertTrigger(repository, 'workflow_dispatch', event, { apps: {} }));
 });
 
-test('selection requires successful push CI for both current heads and ignores an obsolete event', async () => {
+test('selection requires successful CI for both current heads and ignores an obsolete event', async () => {
   const state = fixture();
   assert.deepEqual(await planPages({ repository, eventName: 'workflow_run', event, policy, request: state.request }), { deploy: true, main, dev, ...versions });
   assert.equal(state.calls.filter(path => path.includes('/actions/workflows/ci.yml/runs?')).length, 2);
@@ -74,6 +75,17 @@ test('selection requires successful push CI for both current heads and ignores a
   const superseded = fixture();
   assert.deepEqual(await planPages({ repository, eventName: 'workflow_run', event: stale, policy, request: superseded.request }), { deploy: false });
   assert.equal(superseded.calls.some(path => path.includes('/actions/')), false);
+});
+
+test('Pages accepts a successful automatic dev dispatch at the current revision', async () => {
+  const dispatch = clone(event);
+  Object.assign(dispatch.workflow_run, { event: 'workflow_dispatch', head_branch: 'dev', head_sha: dev });
+  assert.deepEqual(assertTrigger(repository, 'workflow_run', dispatch, policy), { branch: 'dev', sha: dev });
+  const state = fixture();
+  const request = async path => path.includes('/actions/workflows/ci.yml/runs?branch=dev&')
+    ? { workflow_runs: [dispatch.workflow_run] } : state.request(path);
+  assert.deepEqual(await planPages({ repository, eventName: 'workflow_run', event: dispatch, policy, request }),
+    { deploy: true, main, dev, ...versions });
 });
 
 test('missing, forked or wrong-head CI is retried with a strict six-read bound', async () => {
@@ -87,7 +99,7 @@ test('missing, forked or wrong-head CI is retried with a strict six-read bound',
     return state.request(path);
   };
   await assert.rejects(planPages({ repository, eventName: 'workflow_run', event, policy, request,
-    pause: async () => { waits++; } }), /No successful push CI/);
+    pause: async () => { waits++; } }), /No successful CI/);
   assert.equal(reads, 6); assert.equal(waits, 5);
 });
 

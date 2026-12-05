@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, lstatSync, readFileSync, readdirSync, write
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { assertVersion, githubVersionClient, requireMainPromotion, resolveVersionForSha, tagName, versionTags } from './version.mjs';
+import { assertVersion, githubVersionClient, latestProductionTag, parseTag, requireMainPromotion, resolveVersionForSha, versionTags } from './version.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -249,14 +249,18 @@ export async function buildVersion(context, fallback, env, request) {
   assertVersion(fallback);
   if (context.publishEligible) {
     assertVersion(env.SINIVERSE_VERSION);
-    invariant(env.SINIVERSE_VERSION_TAG === tagName(context.branch, env.SINIVERSE_VERSION), 'Publication requires its exact version tag.');
+    const tag = parseTag(env.SINIVERSE_VERSION_TAG);
+    invariant(tag.channel === context.branch && tag.version === env.SINIVERSE_VERSION, 'Publication requires its exact version tag.');
   }
   if (context.environment !== 'test' && request) {
     if (context.publishEligible && context.branch === 'main') await requireMainPromotion(context.repository, context.sha, request);
     const catalog = await versionTags(context.repository, request);
-    const exists = catalog.some(tag => tag.name.startsWith('siniverse-version/' + context.branch + '/') && tag.commit.sha === context.sha);
+    const exists = catalog.some(tag => parseTag(tag.name).channel === context.branch && tag.commit.sha === context.sha);
     if (exists || context.publishEligible) {
       const release = await resolveVersionForSha(context.repository, context.branch, context.sha, request, catalog);
+      const production = context.publishEligible && context.branch === 'dev' ? latestProductionTag(catalog) : null;
+      if (production) invariant(parseTag(release.name).aligned && release.productionBase?.tag === production.name
+        && release.productionBase.sha === production.commit.sha, 'Dev publication requires alignment with the current production version.');
       if (env.SINIVERSE_VERSION) invariant(release.version === env.SINIVERSE_VERSION, 'Assigned version differs from its immutable source tag.');
       if (env.SINIVERSE_VERSION_TAG) invariant(release.name === env.SINIVERSE_VERSION_TAG, 'Assigned version tag differs from its immutable source tag.');
       return { appVersion: release.version, versionTag: release.name };
@@ -394,6 +398,7 @@ export async function main(command, env = process.env) {
   }
   state.publication.outcome = 'Published and HTTPS probes passed';
   writeState(p, state);
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'published=true\n');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
