@@ -9,23 +9,26 @@ add `v` for display and work offline, without a runtime version fetch.
 ## Immutable source of truth
 
 - Production: `siniverse-version/main/vX.Y.Z`.
-- Stable development preview: `siniverse-version/dev/vX.Y.Z`.
+- Dev once a production baseline exists: `siniverse-aligned-version/dev/vX.Y.Z`.
+- Historical dev and dev before its first production: `siniverse-version/dev/vX.Y.Z`.
 
 An annotated Git tag targets the exact tested/deployed application SHA. Its JSON
 records schema/epoch, repository, channel, SHA, version, bump, PR, priorTag,
 optional exact dev promotion source, automationRef and assigning runId.
-New assignments record `versionPolicy: channel-patch-minor-v1`, plus an exact
-`productionBase` for dev when production already exists. Legacy annotations remain
-readable without reinterpreting or rewriting their assigned versions.
+Aligned dev assignments record `versionPolicy: production-aligned-dev-v1` and an
+exact `productionBase`. The separate prefix keeps legacy assignments readable
+when a visible version number is reused. A commit promoted to main can have one
+dev tag in each production series, with the newest series used for dev builds.
+The main tag records the exact source tag used at promotion.
 Lightweight tags, malformed metadata, ambiguous SHA mappings and collisions fail.
 The implementation creates new tag objects/refs only; no tags are moved/deleted,
 and no branch commits, PAT or release service are introduced.
 
 `deployment.json` records injected appVersion, versionTag, source and automation
 SHAs. The read-only app job verifies the tag at context creation and again before
-publication. Retries reuse the exact channel/SHA mapping without another bump,
-including after a failed deployment. A tag records version assignment; actual
-publication is established by CI and its HTTPS probe.
+publication. Retries reuse the exact mapping for the commit in its production
+series, including after a failed deployment. CI and its HTTPS probe verify
+publication.
 
 ## Increment policy
 
@@ -35,24 +38,22 @@ on dev increments patch once, regardless of PR titles, breaking markers or
 branch are not counted again. Multiple direct commits each receive a patch.
 
 Every same-repository dev-to-main promotion increments the previous production
-minor once and resets patch to zero: main `0.1.0` becomes `0.2.0`, including when
-the tested dev build is `0.1.12`. The first promotion is `0.1.0`. The exact tested
-dev SHA and its assigned version remain recorded as provenance; production need
-not display the dev build's version. Neither title nor labels override this rule.
+minor once and resets patch to zero. The first promotion is `0.1.0`. When the
+live production probe passes, CI dispatches the existing dev workflow. If
+production becomes `0.2.0`, the promoted source aligns to `0.2.0` on dev. Each
+integration after that source receives `0.2.1`, `0.2.2`, and so on. If dev has
+already advanced when the dispatch starts, CI assigns those patches in order
+and publishes the current head.
 
-After a newer production version exists, dev increments patch from the higher
-of its prior assigned version and that production version. Versions already
-assigned by the legacy policy are not reduced or reassigned. Production's minor
-counter follows production, independently of historically inflated dev minors.
-For example, legacy dev `0.5.0` continues at `0.5.1`, while main `0.0.1` promotes
-to `0.1.0`; the old dev tags remain immutable.
+On first adoption, an integration limited to the caller pins and contribution
+rules can serve as the alignment commit when it immediately follows the promoted
+source. An integration containing application files counts as the first patch.
+A fast-forward of dev to its production merge commit also keeps the baseline.
 
-An untagged dev source fails immediately with a retry instruction after dev assigns
-its version; it never waits while holding the shared queue. A safe main-to-dev
-fast-forward is supported when the dev anchor is a merge's second parent.
-Actual rewrites losing the prior anchor are refused. Existing exact channel/SHA
-mappings, including legacy versions and failed deployment retries, always win
-over a new assignment.
+An untagged dev source fails immediately with a retry instruction after dev
+assigns its version. The version job rejects rewrites that lose the prior anchor.
+Before publishing dev, CI verifies that the sealed build still uses the active
+series of production.
 
 ## Queue, replay and permissions
 

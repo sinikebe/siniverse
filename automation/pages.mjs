@@ -28,16 +28,20 @@ export function assertPublic(repository, value) {
   }
 }
 
+function validCIEvent({ event, head_branch }) {
+  return event === 'push' || (event === 'workflow_dispatch' && head_branch === 'dev');
+}
+
 export function assertTrigger(repository, eventName, event, policy) {
   pagesProfile(repository, policy);
   assertPublic(repository, event?.repository);
   if (eventName === 'workflow_dispatch') return null;
   const run = event?.workflow_run;
-  if (eventName !== 'workflow_run' || run?.name !== 'CI' || run?.event !== 'push'
+  if (eventName !== 'workflow_run' || run?.name !== 'CI' || !validCIEvent(run)
       || run?.status !== 'completed' || run?.conclusion !== 'success'
       || run?.head_repository?.full_name !== repository
       || !['main', 'dev'].includes(run?.head_branch) || !shaPattern.test(run?.head_sha ?? '')) {
-    throw new Error('Pages requires successful same-repository push CI on main/dev or a manual request.');
+    throw new Error('Pages requires successful same-repository CI on main/dev or a manual request.');
   }
   return { branch: run.head_branch, sha: run.head_sha };
 }
@@ -77,13 +81,13 @@ async function heads(repository, request) {
 
 async function requireCI(repository, branch, sha, request, pause) {
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const data = await request(`/repos/${repository}/actions/workflows/ci.yml/runs?branch=${branch}&event=push&head_sha=${sha}&per_page=30`);
+    const data = await request(`/repos/${repository}/actions/workflows/ci.yml/runs?branch=${branch}&head_sha=${sha}&status=success&per_page=30`);
     if (data.workflow_runs?.some(run => run.head_sha === sha && run.head_branch === branch
-        && run.head_repository?.full_name === repository && run.event === 'push'
+        && run.head_repository?.full_name === repository && validCIEvent(run)
         && run.status === 'completed' && run.conclusion === 'success')) return;
     if (attempt < attempts - 1) await pause();
   }
-  throw new Error(`No successful push CI for the current ${branch} revision after bounded waiting.`);
+  throw new Error(`No successful CI for the current ${branch} revision after bounded waiting.`);
 }
 
 export async function planPages({ repository, eventName, event, policy, request, pause = pauseDefault }) {
