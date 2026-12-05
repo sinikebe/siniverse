@@ -41,10 +41,11 @@ export function createWorld(host,{reducedMotion=false,onContextLost=()=>{},carto
   function updateLabels(){
     const rect=canvas.getBoundingClientRect();
     for(const item of labels){
+      if(item.disabled){item.element.hidden=true;continue;}
       const projected=item.position.clone().project(camera);
       const inFront=projected.z<1&&projected.z>-1&&(item.clamp||(Math.abs(projected.x)<.98&&Math.abs(projected.y)<.97))&&(!item.occlusion||visiblePoint(item.position));
-      item.element.hidden=!inFront||item.disabled;
-      if(!inFront||item.disabled)continue;
+      item.element.hidden=!inFront;
+      if(!inFront)continue;
       const width=item.element.offsetWidth,height=item.element.offsetHeight;
       let x=(projected.x*.5+.5)*rect.width,y=(-projected.y*.5+.5)*rect.height;
       if(!item.clamp&&(x-width/2<5||x+width/2>rect.width-5||y-height/2<5||y+height/2>rect.height-8)){item.element.hidden=true;continue;}
@@ -60,6 +61,7 @@ export function createWorld(host,{reducedMotion=false,onContextLost=()=>{},carto
   function visiblePoint(point){const direction=point.clone().sub(camera.position),distance=direction.length();raycaster.set(camera.position,direction.normalize());raycaster.near=0;raycaster.far=Math.max(0,distance-.035);const clear=intersections().length===0;raycaster.far=Infinity;return clear;}
   function projectSurface(item,rect){
     const {element,position,quaternion,width,height}=item;
+    if(item.overlay){element.hidden=item.disabled;return;}
     const normal=new THREE.Vector3(0,0,1).applyQuaternion(quaternion);
     const front=normal.dot(camera.position.clone().sub(position))>.05;
     const projected=position.clone().project(camera);
@@ -74,18 +76,51 @@ export function createWorld(host,{reducedMotion=false,onContextLost=()=>{},carto
     element.style.zIndex=String(150-Math.round(c.w));
   }
   let renderEffect=null,frameMetrics=null;
-  function render(){if(destroyed||lost)return;if(renderEffect)frameMetrics=renderEffect.render(scene,camera);else{renderer.render(scene,camera);frameMetrics={triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls};}updateLabels();}
+  function render(projectLabels=true){if(destroyed||lost)return;if(renderEffect)frameMetrics=renderEffect.render(scene,camera);else{renderer.render(scene,camera);frameMetrics={triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls};}if(projectLabels)updateLabels();}
+  // Scenery shares the camera's frame. A stationary camera needs no new DOM projections.
+  let ambientUpdate=null, ambientTimer=0, ambientSeconds=0, ambientLast=null, viewDirty=true;
+  const ambientInterval=1000/(software?8:24);
+  const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+  function ambientActive(){return !!ambientUpdate&&!reducedMotion&&!document.hidden&&!destroyed&&!lost;}
+  function resetAmbientClock(){
+    clearTimeout(ambientTimer);
+    ambientTimer=0;
+    ambientLast=null;
+  }
+  function setAmbientMotion(update){
+    if(ambientUpdate===update)return;
+    resetAmbientClock();
+    ambientUpdate=update;
+    if(ambientActive())request();
+  }
+  function motionChanged(event){
+    reducedMotion=event.matches;
+    resetAmbientClock();
+    request();
+  }
+  motionPreference.addEventListener('change',motionChanged);
   function tick(now){
     frameId=0;if(destroyed||lost||document.hidden)return;
+    const projectLabels=viewDirty||animations.size>0;
+    viewDirty=false;
+    if(ambientActive()&&(ambientLast===null||now-ambientLast>=ambientInterval-1)){
+      if(ambientLast!==null)ambientSeconds+=Math.min(.4,(now-ambientLast)/1000);
+      ambientLast=now;
+      ambientUpdate(ambientSeconds);
+    }
     for(const animation of [...animations]){
       const t=reducedMotion?1:Math.min(1,(now-animation.start)/animation.duration);
       animation.update(t,Math.min(.05,last?(now-last)/1000:0));
       if(t===1){animations.delete(animation);animation.resolve();}
     }
-    last=now;render();
+    last=now;render(projectLabels);
     if(animations.size)request();
+    else if(ambientActive()&&!ambientTimer){
+      ambientTimer=setTimeout(()=>{ambientTimer=0;if(ambientActive())wake();},ambientInterval);
+    }
   }
-  function request(){if(!destroyed&&!lost&&!document.hidden&&!frameId)frameId=requestAnimationFrame(tick);}
+  function wake(){if(!destroyed&&!lost&&!document.hidden&&!frameId)frameId=requestAnimationFrame(tick);}
+  function request(){viewDirty=true;wake();}
   function animate(duration,update){
     if(destroyed||lost)return Promise.resolve();
     if(reducedMotion||duration===0){update(1,0);render();return Promise.resolve();}
@@ -112,12 +147,17 @@ export function createWorld(host,{reducedMotion=false,onContextLost=()=>{},carto
     return {element,setPosition(next){item.position.set(...next);request();},setEnabled(enabled){item.disabled=!enabled;request();},remove(){item.disabled=true;element.remove();}};
   }
   function surface(spec,element){
-    const quaternion=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),spec.rotationY||0),normal=new THREE.Vector3(0,0,1).applyQuaternion(quaternion);
-    const position=new THREE.Vector3(...spec.position).addScaledVector(normal,.025);
     const pixels=spec.pixels||360;
-    element.classList.add('world-surface');element.style.width=pixels+'px';element.style.height=String(pixels*spec.height/spec.width)+'px';labelLayer.append(element);
-    const item={element,position,quaternion,width:spec.width,height:spec.height,disabled:false};surfaces.push(item);request();
-    return {element,setEnabled(enabled){item.disabled=!enabled;request();},remove(){item.disabled=true;element.remove();}};
+    const item={element,position:new THREE.Vector3(),quaternion:new THREE.Quaternion(),disabled:false};
+    function setPlacement({position,width,height,rotationY=0}){
+      item.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),rotationY);
+      item.position.fromArray(position).addScaledVector(new THREE.Vector3(0,0,1).applyQuaternion(item.quaternion),.025);
+      item.width=width;item.height=height;
+      element.style.height=String(pixels*height/width)+'px';request();
+    }
+    element.classList.add('world-surface');element.style.width=pixels+'px';(spec.layer||labelLayer).append(element);
+    surfaces.push(item);setPlacement(spec);
+    return {element,setPlacement,setEnabled(enabled){item.disabled=!enabled;request();},setOverlay(enabled){item.overlay=enabled;request();},remove(){item.disabled=true;element.remove();}};
   }
   function pick(clientX,clientY){
     const rect=canvas.getBoundingClientRect();pointer.set((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);
@@ -156,11 +196,11 @@ export function createWorld(host,{reducedMotion=false,onContextLost=()=>{},carto
     }request();
   };
   const observer=new ResizeObserver(resize);observer.observe(host);
-  const visibility=()=>{if(document.hidden){cancelAnimationFrame(frameId);frameId=0;}else request();};
-  const contextLost=event=>{event.preventDefault();lost=true;cancelAnimationFrame(frameId);frameId=0;for(const a of animations)a.resolve();animations.clear();onContextLost();};
+  const visibility=()=>{resetAmbientClock();if(document.hidden){cancelAnimationFrame(frameId);frameId=0;}else request();};
+  const contextLost=event=>{event.preventDefault();lost=true;resetAmbientClock();cancelAnimationFrame(frameId);frameId=0;for(const a of animations)a.resolve();animations.clear();onContextLost();};
   canvas.addEventListener('webglcontextlost',contextLost);
   document.addEventListener('visibilitychange',visibility);resize();
-  return {THREE,scene,camera,canvas,renderer,quality,mesh,box,line,material,label,surface,visiblePoint,requestRender:request,animate,getPose,setPose,flyTo,cancelFlight,pick,hit,projectBounds,
+  return {THREE,scene,camera,canvas,renderer,quality,mesh,box,line,material,label,surface,visiblePoint,requestRender:request,setAmbientMotion,animate,getPose,setPose,flyTo,cancelFlight,pick,hit,projectBounds,
     setRenderEffect(effect){renderEffect?.dispose();renderEffect=effect;request();},
     refresh(){resize();render();},
     probe,
@@ -173,10 +213,10 @@ export function createWorld(host,{reducedMotion=false,onContextLost=()=>{},carto
       const sample=new Uint8Array(4),colors=new Set();
       if(!fast)for(let y=1;y<5;y++)for(let x=1;x<6;x++){gl.readPixels(Math.floor(canvas.width*x/6),Math.floor(canvas.height*y/5),1,1,gl.RGBA,gl.UNSIGNED_BYTE,sample);colors.add([...sample].join(','));}
       return {kind:lost?'contextlost':'webgl2',pose:getPose(),triangles:frameMetrics?.triangles||0,drawCalls:frameMetrics?.drawCalls||0,
-        pixelColors:fast?null:colors.size,objects:scene.children.length,dpr:renderer.getPixelRatio(),animationCount:animations.size,threeRevision:THREE.REVISION};
+        pixelColors:fast?null:colors.size,objects:scene.children.length,dpr:renderer.getPixelRatio(),animationCount:animations.size,ambientActive:ambientActive(),ambientSeconds,threeRevision:THREE.REVISION};
     },
     destroy(){
-      destroyed=true;cancelAnimationFrame(frameId);observer.disconnect();document.removeEventListener('visibilitychange',visibility);
+      destroyed=true;resetAmbientClock();cancelAnimationFrame(frameId);observer.disconnect();document.removeEventListener('visibilitychange',visibility);motionPreference.removeEventListener('change',motionChanged);
       canvas.removeEventListener('webglcontextlost',contextLost);for(const fn of cleanups)fn();
       for(const a of animations)a.resolve();animations.clear();
       scene.traverse(node=>{if(node.geometry)node.geometry.dispose();});

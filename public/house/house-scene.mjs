@@ -1,8 +1,10 @@
 import { createSurfaceLibrary, setMetreUV, smoothSurfaceNormals } from './house-materials.mjs';
 import { buildLandscape } from './house-landscape.mjs';
+import { buildNeighborhood } from './neighborhood.mjs';
 import { createHousePhotography } from './house-photography.mjs';
 import { buildGamingRoom } from './gaming-room.mjs';
 import { buildConstructionSite } from './construction-site.mjs';
+import { buildGarageGallery } from './garage-gallery.mjs';
 
 // A small, tangible house. All coordinates are metres; navigation belongs to Plan.
 export function buildHouse(world, apps) {
@@ -88,6 +90,16 @@ export function buildHouse(world, apps) {
     s.lineTo(x + r, y + height); s.quadraticCurveTo(x, y + height, x, y + height - r);
     s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s;
   }
+  function displayGeometry(width, height, radius) {
+    const geometry = new T.ShapeGeometry(roundedShape(width, height, radius), 5);
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox;
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, (position.getX(i) - min.x) / (max.x - min.x), (position.getY(i) - min.y) / (max.y - min.y));
+    }
+    return geometry;
+  }
 
   // Continuous wall contours; door notches and window holes are real geometry.
   function wall(axis, fixed, from, to, openings, face) {
@@ -130,9 +142,10 @@ export function buildHouse(world, apps) {
       axis === 'x' ? [(from + to) / 2, (bottom + top) / 2, fixed] : [fixed, (bottom + top) / 2, (from + to) / 2], root, 'house-window-mullion', 'metal', .01);
   }
 
-  world.scene.background = new T.Color('#B9C5C7');
-  world.scene.fog = new T.FogExp2('#B9C5C7', .013);
+  world.scene.background = new T.Color('#D8D6C6');
+  world.scene.fog = new T.FogExp2('#D8D6C6', .013);
   const landscape = buildLandscape(T, world.scene, surfaceLibrary,world.quality);
+  const neighborhood = buildNeighborhood(T, world.scene, surfaceLibrary, { ...world.quality, heightAt: landscape.heightAt });
   const construction = buildConstructionSite(world, { root: landscape.root, mesh, curve, material, canvasTexture, roundedGeometry, contact, materials, heightAt: landscape.heightAt });
   box([11.1, .19, 7.7], '#D8DDD8', [0, -.16, 0], root, 'house-approach-ground', 'stone', .025);
   box([4.45,.09,2.8], '#D5D9D4', [3.05,-.13,4.92],root,'house-driveway','stone',.025);
@@ -142,7 +155,7 @@ export function buildHouse(world, apps) {
   box([4.5, .06, 7.18], P.garage, [3.05, -.01, 0], root, 'house-garage-floor', 'stone', .018);
   box([1.4, .045, .42], '#7C806A', [-2.3, .015, 3.55], root, 'house-entry-threshold', 'paint', .018);
   box([3.9, .025, .22], '#7C806A', [3.05, .015, 3.52], root, 'house-garage-threshold', 'metal', .01);
-  wall('x', -3.49, -5.3, 5.3, [], 'rear'); wall('z', 5.19, -3.6, 3.6, [], 'right');
+  wall('x', -3.49, -5.3, .8, [], 'rear'); wall('z', 5.19, -3.6, 3.6, [], 'right');
   wall('z', -5.19, -3.6, 3.6, [{ from: -.65, to: .95, bottom: .95, top: 2.05 },{from:1.2,to:2.5,top:2.2}], 'left');
   windowPane('z', -5.19, -.65, .95, .95, 2.05);
   wall('x', 3.49, -5.3, .8, [{ from: -4.85, to: -3.55, bottom: .95, top: 2.05 }, { from: -3, to: -1.6, top: 2.2 }], 'front-office');
@@ -158,7 +171,7 @@ export function buildHouse(world, apps) {
   box([.39, .075, 1.76], '#D7C9AF', [-5.19, .91, .15], root, 'house-window-sill', 'plaster', .024);
 
   const wallShade = canvasTexture((ctx,n)=>{const g=ctx.createLinearGradient(0,0,0,n);g.addColorStop(0,'rgba(28,48,58,0)');g.addColorStop(.55,'rgba(28,48,58,.04)');g.addColorStop(1,'rgba(28,48,58,.38)');ctx.fillStyle=g;ctx.fillRect(0,0,n,n);},128);
-  for(const [x,z,width,rotation]of [[-2.25,-3.345,5.8,0],[-5.045,0,6.7,Math.PI/2],[.655,-1.25,4.3,-Math.PI/2],[3,-3.345,4.1,0],[5.045,0,6.7,-Math.PI/2]]){
+  for(const [x,z,width,rotation]of [[-2.25,-3.345,5.8,0],[-5.045,0,6.7,Math.PI/2],[.655,-1.25,4.3,-Math.PI/2],[5.045,0,6.7,-Math.PI/2]]){
     const mat=basic('#FFFFFF',{map:wallShade});
     const shade=mesh(new T.PlaneGeometry(width,.72),mat,[x,.36,z],root,'house-wall-contact');shade.rotation.y=rotation;shade.castShadow=shade.receiveShadow=false;shade.userData.pickThrough=true;
   }
@@ -174,8 +187,8 @@ export function buildHouse(world, apps) {
   for (const [parent, position, size] of [[entry, [1.10, 1.06, .07], [.20, .045, .055]], [inner, [.07, 1.06, .91], [.055, .045, .20]]])
     box(size, '#BEA56E', position, parent, 'house-door-lever', 'metal', .018);
   obstacle(entry, 'open-entry-door'); obstacle(inner, 'open-inner-door');
-  box([3.88, .12, 1.10], '#C1C6AF', [3.05, 2.56, 2.94], root, 'house-open-garage-door', 'paint', .04);
-  for (const x of [1.04, 5.05]) curve([[x, 2.5, 3.48], [x, 2.5, 2.3]], P.metal, .026, root, 'house-garage-door-guide');
+  box([3.88,.32,.36],'#B6C1BC',[3.05,2.65,3.32],root,'house-garage-roller-shutter-cassette','metal',.045);
+  for(const x of [1.12,4.97])box([.045,2.31,.065],P.metal,[x,1.17,3.45],root,'house-garage-door-guide','metal',.012);
 
   const pitch = Math.atan2(1.31, 3.30), length = Math.hypot(1.31, 3.30);
   const leftRoof = box([length, .18, 7.66], P.roof, [-3.90, 3.495, 0], roof, 'house-roof-left-slope', 'paint', .055); leftRoof.rotation.z = pitch;
@@ -192,20 +205,37 @@ export function buildHouse(world, apps) {
   const stripMaterial=new T.MeshStandardMaterial({color:'#FFF0CD',emissive:'#FFE3AD',emissiveIntensity:1.3,roughness:.5});materials.add(stripMaterial);
   const strip=box([2.88,.018,.105],stripMaterial,[-2.8,2.642,-2.4],roof,'house-desk-light-diffuser','paint',.008);strip.castShadow=false;
   const deskLight=new T.PointLight('#FFE4BE',8,5,2);deskLight.position.set(-2.8,2.4,-2.4);roof.add(deskLight);
-  box([4.85, .20, 7.66], P.roof, [3.08, 2.97, 0], roof, 'house-garage-roof', 'paint', .07);
+  // A rising clerestory keeps the low street frontage while admitting daylight to the workshop.
+  const garageRoofHeight=z=>2.87+(3.49-z)*.213;
+  const roofAngle=Math.atan(.213);
+  function clerestory(x,width,colour,kind) {
+    const from=-3.59,to=3.59,profile=new T.Shape();
+    profile.moveTo(from,2.79);profile.lineTo(to,2.79);profile.lineTo(to,garageRoofHeight(to));
+    profile.lineTo(from,garageRoofHeight(from));profile.closePath();
+    const g=new T.ExtrudeGeometry(profile,{depth:width,bevelEnabled:false});g.translate(0,0,-width/2);g.rotateY(-Math.PI/2);
+    return mesh(g,colour,[x,0,0],roof,'house-garage-clerestory',kind);
+  }
+  clerestory(.80,.21,P.plaster,'plaster');
+  clerestory(5.19,.08,P.glass,'glass').castShadow=false;
+  for(const z of [-3.48,-2.32,-1.16,0,1.16,2.32,3.48]) {
+    const h=garageRoofHeight(z)-2.79;
+    box([.17,h,.05],P.frame,[5.19,2.79+h/2,z],roof,'house-garage-clerestory-mullion','metal',.008);
+  }
+  const workshopRoof=box([4.85,.17,7.66/Math.cos(roofAngle)],P.roof,[3.08,garageRoofHeight(0)+.09,0],roof,'house-garage-roof','paint',.045);
+  workshopRoof.rotation.x=roofAngle;
   // A folded metal roof: thin standing seams follow the slope and catch daylight.
   const seamPoses=[];for(let z=-3.4;z<3.6;z+=.62)for(const [x,slope]of [[-3.90,pitch],[-.60,-pitch]])seamPoses.push({x,z,slope});
   const seams=new T.InstancedMesh(roundedGeometry([length-.06,.035,.026],.01,3),material('#52707A','metal'),seamPoses.length);
   seams.name='house-roof-standing-seams';seams.castShadow=true;seams.receiveShadow=true;
   const seamMatrix=new T.Matrix4();seamPoses.forEach((p,i)=>{seamMatrix.compose(new T.Vector3(p.x,3.60,p.z),new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),p.slope),new T.Vector3(1,1,1));seams.setMatrixAt(i,seamMatrix);});roof.add(seams);
   for (const x of [-5.55, 1.05]) box([.075, .15, 7.55], P.frame, [x, 2.83, 0], roof, 'house-roof-fascia', 'paint', .025);
-  box([4.78, .12, .06], P.frame, [3.08, 2.94, 3.82], roof, 'house-garage-fascia', 'paint', .02);
+  box([4.78, .12, .06], P.frame, [3.08, garageRoofHeight(3.82)+.065, 3.82], roof, 'house-garage-fascia', 'paint', .02);
   for (const z of [-3.82, 3.82]) {
     curve([[-5.55, 2.82, z], [-2.25, 4.15, z]], P.frame, .055, roof, 'house-roof-eave');
     curve([[-2.25, 4.15, z], [1.05, 2.82, z]], P.frame, .055, roof, 'house-roof-eave');
   }
 
-  for(const x of [1,5.16])box([.11,.18,7.55],P.frame,[x,2.82,0],roof,'house-garage-roof-edge','metal',.03);
+  for(const x of [.85,5.16])box([.11,.14,7.56/Math.cos(roofAngle)],P.frame,[x,garageRoofHeight(0),0],roof,'house-garage-roof-edge','metal',.025).rotation.x=roofAngle;
 
   // Cedar rainscreen, recessed joinery, drainage and warm fixtures give the shell scale.
   const siding = new T.InstancedMesh(roundedGeometry([.038, 2.64, .105], .006, 3), material('#EEE7D9', 'wood'), 60);
@@ -248,55 +278,42 @@ export function buildHouse(world, apps) {
     }
     keys.castShadow = false; keys.receiveShadow = true; desk.add(keys);
   }
-  function screen(id, x) {
-    box([.60, .032, .38], '#9BA6A5', [x, .85, -2.63], desk, 'house-' + id + '-screen-foot', 'metal', .022);
-    box([.065, .29, .08], '#9BA6A5', [x, .99, -2.61], desk, 'house-' + id + '-screen-stand', 'metal', .018);
-    box([1.54, .96, .075], '#343F42', [x, 1.52, -2.55], desk, 'house-' + id + '-screen-frame', 'metal', .025);
-    box([1.46,.89,.012],'#121C21',[x,1.52,-2.51],desk,'house-display-inner-bezel','rubber',.018);
-    const displayMap = canvasTexture((ctx,n)=>{
-      ctx.fillStyle=id==='finapp'?'#132D37':'#25273C';ctx.fillRect(0,0,n,n);
-      const glow=ctx.createRadialGradient(n*.75,n*.2,0,n*.75,n*.2,n*.9);glow.addColorStop(0,id==='finapp'?'#264C60':'#414061');glow.addColorStop(1,'#142A3200');ctx.fillStyle=glow;ctx.fillRect(0,0,n,n);
-      ctx.fillStyle='#D5E3E6';ctx.font='600 13px sans-serif';ctx.fillText(id.toUpperCase(),15,25);
-      ctx.strokeStyle='#B5CDD51A';ctx.lineWidth=1;for(let y=60;y<230;y+=35){ctx.beginPath();ctx.moveTo(16,y);ctx.lineTo(n-16,y);ctx.stroke();}
-      ctx.fillStyle='#C4D6DB';ctx.font='8px sans-serif';ctx.fillText(id==='finapp'?'DEUX CHOIX. UN HORIZON.':'DE LA SOURCE À L’ÉCRAN.',15,n-14);
-    },256);
-    const screenGeometry = new T.ShapeGeometry(roundedShape(1.4, .825, .018), 5);
-    const screenPosition = screenGeometry.attributes.position, screenUv = screenGeometry.attributes.uv;
-    screenGeometry.computeBoundingBox();const screenBox=screenGeometry.boundingBox;
-    for (let i = 0; i < screenUv.count; i++) screenUv.setXY(i, (screenPosition.getX(i)-screenBox.min.x)/(screenBox.max.x-screenBox.min.x), (screenPosition.getY(i)-screenBox.min.y)/(screenBox.max.y-screenBox.min.y));
-    const face = mesh(screenGeometry, basic('#FFFFFF', {map: displayMap}), [x, 1.52, -2.499], desk, 'house-' + id + '-screen');
-    face.castShadow = face.receiveShadow = false;
-    const idle = new T.Group(); idle.name = id + '-idle-drawing'; face.add(idle); face.userData.idle = idle;
-    const accent = mesh(new T.PlaneGeometry(1.14, .003), basic(apps[id]?.color || '#6789CD'), [x, 1.085, -2.495], desk, 'house-' + id + '-active-edge'); accent.castShadow = false;
-    previews[id] = { idle, accent }; screens[id] = face;
-    surfaces[id] = { position: [x, 1.52, -2.475], width: 1.4, height: .825, rotationY: 0 };
-    anchors[id] = { position: [...surfaces[id].position], normal: [0, 0, 1], label: [x, 2.15, -2.47], room: 'bureau' };
-    keyboard(x);
-    box([.52,.085,.46],'#6B7871',[x,.46,-2.15],desk,'house-chair-seat','rubber',.08);
-    const back=box([.51,.42,.055],'#6B7871',[x,.86,-1.97],desk,'house-chair-back','rubber',.08);back.rotation.x=-.12;
-    curve([[x-.235,.49,-1.96],[x,.49,-1.94],[x+.235,.49,-1.96]],'#8B9386',.0025,desk,'house-chair-piping');
-    for(const dx of [-.20,.20])for(const dz of [-.15,.15])box([.035,.42,.035],P.frame,[x+dx,.21,-2.15+dz],desk,'house-chair-leg','metal',.01);
-    const mouse=mesh(new T.SphereGeometry(.075,16,10),'#D1D3C8',[x+.46,.87,-2.23],desk,'house-mouse','paint');mouse.scale.set(.85,.43,1.4);
-    return idle;
-  }
-  const finance = screen('finapp', -4), financeInk = basic('#89B9F1'), financeOther = basic('#C1DACB');
-  const graphA = curve([[-.57, -.29, .01], [-.30, -.22, .01], [-.03, -.12, .01], [.22, .09, .01], [.57, .31, .01]], financeInk, .014, finance, 'house-finapp-scenario-a').item;
-  curve([[-.57, -.29, .014], [-.30, -.17, .014], [-.03, -.07, .014], [.22, -.01, .014], [.57, .12, .014]], financeOther, .011, finance, 'house-finapp-scenario-b');
-  curve([[-.60, .35, .005], [-.60, -.34, .005], [.60, -.34, .005]], basic('#55756A'), .004, finance, 'house-finapp-axis', false);
-  previews.finapp.graph = graphA;
-  const hardware = screen('branchlab', -1.7);
-  for (const x of [-.42, .42]) {
-    const symbol = mesh(new T.ShapeGeometry(roundedShape(.28, .23, .055), 5), basic('#ADB9CE'), [x, 0, .009], hardware, 'house-branchlab-device-symbol');
-    symbol.castShadow = false;
-    const centre = mesh(new T.ShapeGeometry(roundedShape(.24, .19, .04), 4), basic('#142D29'), [x, 0, .012], hardware); centre.castShadow = false;
-  }
-  curve([[-.28, 0, .014], [.28, 0, .014]], basic('#AC91D1'), .014, hardware, 'house-branchlab-screen-link');
-  box([.34, .65, .48], '#526875', [-.83, 1.145, -2.78], desk, 'house-branchlab-computer', 'paint', .05);
-  box([.09, .043, .027], '#1E302D', [-.83, 1.24, -2.528], desk, 'house-branchlab-port', 'metal', .009);
-  const cable = curve([[-.83, 1.24, -2.505], [-.84, 1.08, -2.30], [-1.12, .89, -2.20], [-1.35, .91, -2.25], [-1.22, 1.16, -2.48]], '#9176B7', .019, desk, 'house-branchlab-real-cable');
-  const plug = box([.075, .048, .075], '#AFAEAA', [-.83, 1.24, -2.50], desk, 'house-branchlab-cable-plug', 'metal', .012);
-  const signal = mesh(new T.SphereGeometry(.027, 12, 8), basic('#DBC3FF'), [-.83, 1.24, -2.50], desk, 'house-branchlab-signal'); signal.visible = false; signal.castShadow=false;
-  for(let row=0;row<8;row++)box([.23,.008,.004],'#243137',[-.83,1.36+row*.018,-2.537],desk,'house-computer-vent','rubber',.001);
+  const officeX=-2.8;
+  box([.72,.032,.42],'#9BA6A5',[officeX,.85,-2.63],desk,'house-office-screen-foot','metal',.025);
+  box([.085,.31,.10],'#9BA6A5',[officeX,1.00,-2.61],desk,'house-office-screen-stand','metal',.02);
+  box([2.25,1.35,.085],'#343F42',[officeX,1.62,-2.55],desk,'house-office-screen-frame','metal',.035);
+  box([2.17,1.27,.014],'#101A20',[officeX,1.62,-2.50],desk,'house-display-inner-bezel','rubber',.02);
+  const desktopMap=canvasTexture((ctx,n)=>{
+    ctx.scale(n/512,n/288);
+    const background=ctx.createLinearGradient(0,288,512,0);background.addColorStop(0,'#132D38');background.addColorStop(1,'#32344C');ctx.fillStyle=background;ctx.fillRect(0,0,512,288);
+    ctx.fillStyle='#A1BAC9';ctx.font='11px sans-serif';ctx.fillText('SINIVERSE / BUREAU',25,28);
+    ctx.fillStyle='#D6E3E8';ctx.font='24px sans-serif';ctx.fillText('Vos outils. Un seul PC.',25,67);
+    for(const [x,id,color]of [[113,'FINAPP','#477EAF'],[290,'BRANCHLAB','#8572A4']]){
+      ctx.fillStyle='#D9EBFF12';ctx.fillRect(x-28,91,140,130);ctx.fillStyle=color;ctx.fillRect(x+14,111,52,52);
+      ctx.strokeStyle='#E4EFF3';ctx.lineWidth=3;ctx.beginPath();
+      if(id==='FINAPP'){ctx.moveTo(x+23,150);ctx.lineTo(x+33,139);ctx.lineTo(x+42,142);ctx.lineTo(x+55,124);}else{ctx.moveTo(x+25,125);ctx.lineTo(x+25,149);ctx.lineTo(x+52,149);ctx.moveTo(x+42,137);ctx.lineTo(x+54,137);}
+      ctx.stroke();ctx.fillStyle='#E1E9EE';ctx.font='14px sans-serif';ctx.fillText(id,x+(id==='FINAPP'?13:0),193);
+    }
+    ctx.fillStyle='#A3BCCB';ctx.font='10px sans-serif';ctx.fillText('OUVRIR LE BUREAU →',25,264);
+  },512);
+  const screenGeometry=displayGeometry(2.08,1.17,.025);
+  const officeScreen=mesh(screenGeometry,basic('#FFFFFF',{map:desktopMap}),[officeX,1.62,-2.485],desk,'house-office-screen');officeScreen.castShadow=officeScreen.receiveShadow=false;
+  const officeAccent=mesh(new T.PlaneGeometry(1.86,.006),basic('#8CB9C5'),[officeX,1.01,-2.48],desk,'house-office-active-edge');officeAccent.castShadow=false;
+  const officeSurface={position:[officeX,1.62,-2.46],width:2.08,height:1.17,rotationY:0};
+  // Both semantic app destinations refer to this one physical monitor.
+  for(const id of ['finapp','branchlab']){screens[id]=officeScreen;surfaces[id]=officeSurface;anchors[id]={position:[...officeSurface.position],normal:[0,0,1],room:'bureau'};}
+  keyboard(officeX);
+  box([.58,.09,.48],'#6B7871',[officeX,.46,-1.83],desk,'house-chair-seat','rubber',.08);
+  const officeBack=box([.57,.44,.065],'#6B7871',[officeX,.85,-1.63],desk,'house-chair-back','rubber',.07);officeBack.rotation.x=-.12;
+  for(const dx of [-.22,.22])for(const dz of [-.17,.17])box([.035,.42,.035],P.frame,[officeX+dx,.21,-1.83+dz],desk,'house-chair-leg','metal',.01);
+  const officeMouse=mesh(new T.SphereGeometry(.075,16,10),'#D1D3C8',[officeX+.48,.87,-2.23],desk,'house-mouse','paint');officeMouse.scale.set(.85,.43,1.4);
+  const computer=new T.Group();computer.name='house-office-computer';computer.position.set(-1.02,.825,-2.77);desk.add(computer);
+  box([.39,.74,.64],'#526875',[0,.37,0],computer,'house-office-computer-case','paint',.045);
+  box([.31,.57,.018],'#26373E',[0,.37,.328],computer,'house-office-computer-front','paint',.015);
+  for(let row=0;row<10;row++)box([.24,.012,.006],'#667A80',[0,.19+row*.032,.341],computer,'house-computer-vent','metal',.003);
+  const power=mesh(new T.CircleGeometry(.016,16),basic('#A6D8E4'),[0,.65,.341],computer,'house-office-power');power.castShadow=false;
+  curve([[-1.02,.89,-3.08],[-1.4,.84,-3.12],[-2.6,.87,-3.12],[officeX,1.0,-2.62]],'#35494D',.012,desk,'house-office-display-cable');
+  const office={screen:officeScreen,computer,surface:officeSurface};
   const pot=mesh(new T.CylinderGeometry(.115,.085,.18,24),'#A69C87',[-4.9,.92,-2.91],desk,'house-stoneware-pot','stone');
   mesh(new T.CylinderGeometry(.098,.098,.005,24),'#393E30',[-4.9,1.015,-2.91],desk,'house-pot-soil','rubber');
   for(let i=0;i<9;i++){
@@ -304,11 +321,12 @@ export function buildHouse(world, apps) {
     const leaf=mesh(new T.SphereGeometry(.045,8,6),'#536950',[-4.9+Math.cos(a)*.055,1.06+h/2,-2.91+Math.sin(a)*.055],desk,'house-plant-leaf');
     leaf.scale.set(.4,h/.045,.9);leaf.rotation.z=Math.cos(a)*.4;
   }
-  for(let i=0;i<3;i++)box([.24,.018,.30],['#C1C7BB','#707F7C','#E0D7C3'][i],[-2.82,.848+i*.02,-2.84],desk,'house-stacked-notebook','paper',.008);
-  mesh(new T.CylinderGeometry(.055,.045,.095,24),'#CFCDC1',[-2.75,.882,-2.25],desk,'house-ceramic-cup','paint');
-  curve([[-2.69,.92,-2.25],[-2.65,.91,-2.25],[-2.65,.87,-2.25],[-2.69,.86,-2.25]],'#CFCDC1',.009,desk,'house-cup-handle');
-  previews.branchlab.signal = signal; previews.branchlab.path = cable.path;
+  for(let i=0;i<3;i++)box([.24,.018,.30],['#C1C7BB','#707F7C','#E0D7C3'][i],[-4.2,.848+i*.02,-2.84],desk,'house-stacked-notebook','paper',.008);
+  mesh(new T.CylinderGeometry(.055,.045,.095,24),'#CFCDC1',[-4.05,.882,-2.25],desk,'house-ceramic-cup','paint');
+  curve([[-3.99,.92,-2.25],[-3.95,.91,-2.25],[-3.95,.87,-2.25],[-3.99,.86,-2.25]],'#CFCDC1',.009,desk,'house-cup-handle');
   obstacle(desk, 'office-workstations');
+
+  const garage=buildGarageGallery({T,root,roof,mesh,box,basic,material,displayGeometry,canvasTexture,obstacle});
 
   // The vehicle's physical record is the garage support, not a separate pedestal.
   const record = new T.Group(); record.name = 'house-garapp-record'; root.add(record);
@@ -430,6 +448,17 @@ export function buildHouse(world, apps) {
   const garageBounce = new T.PointLight('#FFE7C8', 8, 7, 2); garageBounce.position.set(3, 2.2, 3.9); root.add(garageBounce);
   let environmentTarget = null, environmentSource = null, carEnvironment = null, carCapture = null;
   if (world.renderer && globalThis.document) {
+    const sky = canvasTexture((ctx,n) => {
+      const gradient=ctx.createLinearGradient(0,0,0,n);
+      gradient.addColorStop(0,'#809FAC');
+      gradient.addColorStop(.34,'#9CB8C1');
+      gradient.addColorStop(.46,'#C6CFCA');
+      gradient.addColorStop(.50,'#D8D6C6');
+      gradient.addColorStop(1,'#D8D6C6');
+      ctx.fillStyle=gradient;ctx.fillRect(0,0,n,n);
+    },256);
+    sky.mapping=T.EquirectangularReflectionMapping;
+    world.scene.background=sky;
     world.renderer.shadowMap.enabled = true; world.renderer.shadowMap.type = T.PCFShadowMap;
     world.renderer.toneMapping = T.ACESFilmicToneMapping; world.renderer.toneMappingExposure = 1.06;
     world.renderer.shadowMap.autoUpdate=false;world.renderer.shadowMap.needsUpdate=true;
@@ -459,6 +488,16 @@ export function buildHouse(world, apps) {
     world.renderer.shadowMap.needsUpdate=true;
   }
   function invalidateShadow(){if(world.renderer?.shadowMap)world.renderer.shadowMap.needsUpdate=true;}
+  let nextShadowUpdate=0, excavatorShadowDirty=false;
+  function updateAmbient(seconds){
+    landscape.updateAmbient(seconds);
+    if(construction.updateAmbient(seconds))excavatorShadowDirty=true;
+    if(excavatorShadowDirty&&seconds>=nextShadowUpdate){
+      invalidateShadow();
+      nextShadowUpdate=seconds+(world.quality?.software ? 1 : .25);
+      excavatorShadowDirty=false;
+    }
+  }
   root.updateMatrixWorld(true);
   const roofMaterials = [];
   roof.traverse(node => { if (!node.isMesh) return; node.material = node.material.clone(); node.material.transparent = true; materials.add(node.material);surfaceLibrary.track(node.material); roofMaterials.push(node.material); });
@@ -479,39 +518,24 @@ export function buildHouse(world, apps) {
   function setNotebook(amount) {
     notebookAmount = clamp(Number(amount) || 0, 0, 1); cover.rotation.y = -notebookAmount * 2.45;invalidateShadow(); world.requestRender?.();
   }
-  function setInteraction(app, value = null) {
-    invalidateShadow();
-    if (app === 'finapp' || app === 'branchlab') previews[app].idle.visible = !value;
-    if (app === 'branchlab') {
-      const connected = !value || value.connected;
-      plug.position.z = connected ? -2.50 : -2.30;
-      cable.item.position.z = connected ? 0 : .20;
-      signal.visible = Boolean(value?.connected);
-    }
-    world.requestRender?.();
-  }
-  function signalAt(progress) { signal.position.copy(cable.path.getPoint(clamp(progress, 0, 1))); world.requestRender?.(); }
   const previewState = { finapp: 0, branchlab: 0, garapp: 0 };
   function setPreview(app, strength, phase = 'hover') {
     if (!Object.hasOwn(previewState, app)) return;
     const amount = clamp(Number(strength) || 0, 0, 1); previewState[app] = amount;
-    if (app === 'finapp') { previews.finapp.idle.scale.y = .96 + amount * .04; financeInk.color.set(amount ? '#B3DAFF' : '#89B9F1'); previews.finapp.accent.material.color.set(amount ? '#A5C8FF' : apps.finapp?.color || '#6789CD'); }
-    if (app === 'branchlab') {
-      if (previews.branchlab.idle.visible) { previews.branchlab.signal.visible = amount > .03; previews.branchlab.signal.position.copy(previews.branchlab.path.getPoint(.1 + amount * .8)); }
-      previews.branchlab.accent.material.color.set(amount ? '#DBC3FF' : apps.branchlab?.color || '#9176B7');
-    }
+    const selected=previewState.finapp>=previewState.branchlab?'finapp':'branchlab',accentStrength=Math.max(previewState.finapp,previewState.branchlab);
+    officeAccent.material.color.set(accentStrength>.02?(apps[selected]?.color||'#8CB9C5'):'#8CB9C5');
     if (app === 'garapp') previews.garapp.headlightMaterial.emissiveIntensity = .05 + amount * (phase === 'opening' ? .7 : .4);
     world.requestRender?.();
   }
   world.cleanup?.(() => {
     for (const item of materials) item.dispose(); for (const texture of textures) texture.dispose();
-    surfaceLibrary.dispose();landscape.dispose();
+    neighborhood.dispose();landscape.dispose();surfaceLibrary.dispose();
     if (world.scene.environment === environmentTarget?.texture) world.scene.environment = null;
     environmentTarget?.dispose();environmentSource?.dispose();carEnvironment?.dispose();carCapture?.dispose();
   });
-  return { roof, entry, car, record, screens, surfaces, shell, obstacles, anchors, gaming, construction, setPreview, setCutaway, setNotebook, setInteraction, signalAt,
-    bounds: { minX: -10.7, maxX: 6.4, minZ: -4.5, maxZ: 7 },
-    inspectObjects: () => ({ roofAmount, notebookAmount, connected: plug.position.z === -2.50,materialsReady:surfaceLibrary.ready() }),
+  return { roof, entry, car, record, screens, surfaces, shell, obstacles, anchors, gaming, office, garage, construction, updateAmbient, setPreview, setCutaway, setNotebook,
+    bounds: { minX: -10.7, maxX: 6.4, minZ: -12.1, maxZ: 7 },
+    inspectObjects: () => ({ roofAmount, notebookAmount, materialsReady:surfaceLibrary.ready() }),
     inspectConstruction: () => ({ excavator: world.projectBounds?.(construction.excavator,{includeDecor:true,precise:true}), crane: world.projectBounds?.(construction.crane,{includeDecor:true,precise:true}) }),
     inspectPreview: () => ({ ...previewState }) };
 }

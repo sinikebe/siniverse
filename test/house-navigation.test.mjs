@@ -103,14 +103,22 @@ test('cutaway movement can be reversed without changing collision walls or leavi
   }finally{world.animate=previous;}
 });
 
-test('the notebook hinge stays finite and the real cable visibly disconnects and returns',()=>{
+test('the notebook hinge stays finite',()=>{
   house.setNotebook(Infinity);assert.equal(house.inspectObjects().notebookAmount,1);
   house.setNotebook(NaN);assert.equal(house.inspectObjects().notebookAmount,0);
-  const plug=scene.getObjectByName('house-branchlab-cable-plug'),rest=plug.position.clone();
-  house.setInteraction('branchlab',{connected:false});assert(plug.position.distanceTo(rest)>.1);assert.equal(house.inspectObjects().connected,false);
-  house.setPreview('branchlab',0);assert.equal(house.inspectObjects().connected,false,'Hover must not reconnect a manually unplugged cable.');
-  house.setInteraction('branchlab',{connected:true});assert.equal(plug.position.distanceTo(rest),0);
-  house.setInteraction('branchlab',null);assert.equal(house.inspectObjects().connected,true);
+});
+
+test('Finapp and Branchlab share one real office PC and one physical display',()=>{
+  assert.equal(house.screens.finapp,house.screens.branchlab);
+  assert.equal(house.screens.finapp,house.office.screen);
+  assert.equal(house.surfaces.finapp,house.office.surface);
+  assert.equal(house.surfaces.branchlab,house.office.surface);
+  const desk=scene.getObjectByName('house-office-workbench');
+  const names=[];desk.traverse(node=>names.push(node.name));
+  assert.equal(names.filter(name=>name==='house-keyboard').length,1);
+  assert.equal(names.filter(name=>name==='house-office-screen').length,1);
+  assert.equal(names.filter(name=>name==='house-office-computer').length,1);
+  assert.equal(names.filter(name=>name==='house-chair-seat').length,1);
 });
 
 test('the sculpted car has outward body panels and genuinely open wheel arches',()=>{
@@ -124,6 +132,62 @@ test('the sculpted car has outward body panels and genuinely open wheel arches',
   for(const z of [-1.27,1.24]){
     const ray=new THREE.Raycaster(new THREE.Vector3(5,.45,z-.3),new THREE.Vector3(-1,0,0));
     assert.equal(ray.intersectObject(body).length,0,'A solid body panel closes a wheel arch.');
+  }
+});
+
+test('the large Garapp screen is visible at the street door and reachable directly from the driveway',()=>{
+  const {monitor,surface,cameraForViewport}=house.garage.display;
+  const glass=monitor.getObjectByName('house-garage-display');
+  assert(surface.width>=4&&surface.height>=2,'The wall display must retain its large format.');
+  scene.updateMatrixWorld(true);
+  const threshold=new THREE.Box3().setFromObject(scene.getObjectByName('house-garage-threshold'));
+  const doorway=threshold.getCenter(new THREE.Vector3());
+  const driveway=scene.getObjectByName('house-driveway').getWorldPosition(new THREE.Vector3());
+  const start=[driveway.x,driveway.z];
+  const parkedCar=obstacles.find(obstacle=>obstacle.tag==='parked-car');
+  function distanceToDoor([x,,z]){
+    const dx=Math.max(threshold.min.x-x,0,x-threshold.max.x);
+    return Math.hypot(dx,z-doorway.z);
+  }
+  assert(distanceToDoor(surface.position)<3,'The monitor must be mounted within three metres of the garage opening.');
+  assert(glass.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...surface.position))<.03,'Garapp must project onto the physical glass.');
+  const normal=new THREE.Vector3(Math.sin(surface.rotationY),0,Math.cos(surface.rotationY));
+  assert(normal.dot(glass.getWorldDirection(new THREE.Vector3()))>.999,'The interactive surface faces away from the glass.');
+  const occluders=[],garageGlasses=[];
+  scene.traverse(node=>{
+    if(node.isMesh&&!node.userData.pickThrough)occluders.push(node);
+    if(node.name.startsWith('house-garage-display'))garageGlasses.push(node);
+  });
+  assert.deepEqual(garageGlasses,[glass]);
+  function checkGlass(eye,camera,samples=[-.48,0,.48]){
+    for(const u of samples)for(const v of samples){
+      const point=glass.localToWorld(new THREE.Vector3(u*surface.width,v*surface.height,0)),direction=point.clone().sub(eye);
+      const hit=new THREE.Raycaster(eye,direction.clone().normalize(),0,direction.length()+.15).intersectObjects(occluders,false)[0];
+      assert.equal(hit?.object?.uuid,glass.uuid,'The display at '+[u,v]+' is masked by '+hit?.object.name+' from '+eye.toArray());
+      if(camera){
+        const p=point.project(camera);
+        assert(Math.abs(p.x)<.99&&Math.abs(p.y)<.99,'The wall display is cropped at '+camera.aspect);
+      }
+    }
+  }
+  const thresholdEye=new THREE.Vector3(doorway.x,EYE_HEIGHT,doorway.z);
+  checkGlass(thresholdEye,null,[0]);
+  // A visitor on the half of the threshold nearest the monitor can see the whole glass.
+  const nearJamb=surface.position[0]>doorway.x?threshold.max.x:threshold.min.x;
+  thresholdEye.x=(doorway.x+nearJamb)/2;
+  assert(canStand([thresholdEye.x,thresholdEye.z],obstacles,bounds));
+  checkGlass(thresholdEye);
+  for(const [width,height,fov] of [[1365,852,50],[1024,768,50],[768,1024,50],[390,692,78],[390,796,78],[360,900,78],[320,915,78],[740,390,78]]){
+    const aspect=width/height,pose=cameraForViewport(aspect,fov);
+    const camera=new THREE.PerspectiveCamera(fov,aspect,.1,160);
+    camera.position.set(...pose.position);camera.lookAt(...pose.target);camera.updateMatrixWorld();
+    checkGlass(camera.position,camera);
+    assert(distanceToDoor(pose.position)<2.5,'Viewing the monitor should only take a few steps from the threshold.');
+    const dest=[pose.position[0],pose.position[2]];
+    assert(canStand(dest,obstacles,bounds),'The visitor is inside a wall or vehicle.');
+    assert(dest[1]>parkedCar.maxZ,'The visitor had to walk past the front of the car.');
+    assert(segmentClear(start,dest,obstacles,bounds),'The driveway should lead straight to the reading position.');
+    assert.deepEqual(floorPath(start,dest,obstacles,bounds),[start,dest]);
   }
 });
 
@@ -169,7 +233,7 @@ test('the working pads are free of grass clumps and garden boulders',()=>{
 });
 
 test('the actual construction meshes fit both opening cameras without empty-box clipping',()=>{
-  for(const [width,height,position,target,fov]of [[1365,900,[13,6.8,19],[-3.1,1.4,.25],50],[390,740,[18,9.2,26],[-5,0,0],78]]){
+  for(const [width,height,position,target,fov]of [[1365,900,[11,7,24],[-3,1.5,1.5],50],[390,740,[18,9.2,26],[-5,0,0],78]]){
     const camera=new THREE.PerspectiveCamera(fov,width/height,.1,160);camera.position.set(...position);camera.lookAt(new THREE.Vector3(...target));camera.updateMatrixWorld(true);
     for(const object of [house.construction.excavator,house.construction.crane]){
       const b=projectedBounds(object,camera,{left:0,top:0,width,height},{precise:true,includeDecor:true});

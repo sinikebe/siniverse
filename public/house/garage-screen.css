@@ -1,0 +1,119 @@
+.garage-screen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: #263e39;
+  background: transparent;
+  font: 14px/1.4 system-ui, sans-serif;
+  pointer-events: none;
+}
+.garage-projection { position: absolute; inset: 0; }
+.garage-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  background: #f4f6f2;
+  pointer-events: auto;
+}
+.garage-panel iframe {
+  display: block;
+  grid-row: 2;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+}
+.garage-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  background: #edf2ed;
+}
+#garage-select-garage {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  min-height: 44px;
+  padding: 5px 16px;
+  position: relative;
+  border: 0;
+  border-bottom: 1px solid #84a295;
+  color: #eff7f1;
+  background: #173d34;
+  font: 550 17px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+#garage-select-garage span { color: #cde6da; font-size: .86em; }
+#garage-select-garage:focus-visible, #garage-exit:focus-visible {
+  outline: 3px solid #eeb856;
+  outline-offset: -3px;
+}
+body.garage-screen-open { overflow: hidden; }
+.garage-screen.is-expanded[open] {
+  position: fixed;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  background: #f4f6f2;
+  pointer-events: auto;
+}
+.garage-screen.is-expanded::backdrop { background: #16372f; }
+.garage-toolbar {
+  display: flex;
+  grid-row: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: max(3px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 3px max(14px, env(safe-area-inset-left));
+  border-bottom: 1px solid #bcbbb0;
+  background: #f9f7f0;
+}
+.garage-toolbar h2 { margin: 0; font-size: 15px; }
+.garage-toolbar h2:focus { outline: none; }
+#garage-exit {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 7px;
+  color: #f5f9f4;
+  background: #324c44;
+  font: 550 13px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.garage-screen.is-expanded .garage-projection { position: relative; grid-row: 2; }
+.garage-screen.is-expanded .garage-panel,
+.garage-screen.is-fallback .garage-panel {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
+}
+.garage-screen.is-expanded .garage-panel { grid-template-rows: minmax(0, 1fr); }
+.garage-screen.is-expanded iframe { grid-row: 1; }
+.garage-screen.is-fallback:not(.is-expanded) {
+  position: relative;
+  width: min(100%, 1100px);
+  height: 74svh;
+  margin: 0 auto;
+}
+@media (max-width: 759px) {
+  .garage-screen:not(.is-fallback, .is-expanded) .garage-panel.world-surface {
+    /* Let the car summary fit between Garapp's header and its bottom dock. */
+    width: 660px !important;
+    height: auto !important;
+  }
+  .garage-screen:not(.is-fallback) #garage-select-garage { min-height: 58px; font-size: 24px; }
+}
